@@ -1,5 +1,8 @@
-# Supabase local dev configuration
-# Run `npx supabase start` to launch a local Supabase stack.
+# Supabase CLI configuration (CLI v3+).
+# Used by `supabase link` / `supabase db push` and by `supabase start` for local dev.
+# Production Auth settings (Site URL, redirect URLs, signups, email confirmation)
+# are set in the Supabase dashboard — see DEPLOYMENT.md.
+project_id = "madar-crm"
 
 [api]
 port = 54321
@@ -7,24 +10,21 @@ port = 54321
 [db]
 port = 54322
 shadow_port = 54320
-major_version = 15
+major_version = 17
 
 [studio]
 port = 54323
-
-[inbucket]
-port = 54324
 
 [storage]
 file_size_limit = "50MiB"
 
 [auth]
 site_url = "http://localhost:3000"
-additional_redirect_urls = ["https://localhost:3000"]
+additional_redirect_urls = ["http://localhost:3000/auth/callback"]
 jwt_expiry = 3600
 enable_signup = true
 
 [auth.email]
-enable_signup = true
+enabled = true
 double_confirm_changes = true
 enable_confirmations = false

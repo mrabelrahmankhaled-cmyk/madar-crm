@@ -34,11 +34,14 @@ From the project folder (`D:\new_crm`), with the Supabase CLI installed (`npm i 
 
 ```bash
 npx supabase login
-npx supabase link --project-ref <PROJECT_REF>      # asks for the DB password
-npx supabase db push --dry-run                     # lists the 50 migrations it will apply
-npx supabase db push                               # applies them in order
-npx supabase migration list                        # Local and Remote columns must match
+npx supabase link --project-ref <PROJECT_REF>          # asks for the DB password
+npx supabase db push --remote --dry-run                # lists the 50 migrations it will apply
+npx supabase db push --remote                          # applies them in order
+npx supabase migration list --remote                   # Local and Remote columns must match
 ```
+
+> Supabase CLI v3+: `db push` and `migration list` target the **local** Docker stack by default.
+> Always pass `--remote` to target the linked project (older CLIs used `--linked`).
 
 - Migrations are named `20260101000001_…` → `20260103000004_mrr_by_currency.sql` and are applied in that order.
 - If a migration fails, **stop** and send me the exact error. Don't edit the DB by hand.
