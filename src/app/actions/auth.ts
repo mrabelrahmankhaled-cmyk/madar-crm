@@ -146,7 +146,7 @@ export async function signUp(raw: SignupInput): Promise<SignUpResult> {
       const key = String(issue.path[0] ?? '')
       if (key && !fieldErrors[key]) fieldErrors[key] = issue.message
     }
-    return { success: false, error: 'راجع البيانات المطلوبة.', fieldErrors }
+    return { success: false, error: 'يرجى مراجعة البيانات المطلوبة.', fieldErrors }
   }
 
   const { companyName, fullName, email, phone, password } = parsed.data
@@ -169,24 +169,24 @@ export async function signUp(raw: SignupInput): Promise<SignUpResult> {
     console.error('[signUp]', error.message)
     const msg = error.message.toLowerCase()
     if (msg.includes('already registered') || msg.includes('already been registered')) {
-      return { success: false, error: 'البريد ده مسجل قبل كده. جرّب تسجيل الدخول.', fieldErrors: { email: 'البريد مسجل بالفعل.' } }
+      return { success: false, error: 'هذا البريد مسجّل مسبقاً. جرّب تسجيل الدخول.', fieldErrors: { email: 'البريد مسجل بالفعل.' } }
     }
     if (msg.includes('signups not allowed') || msg.includes('signup is disabled')) {
-      return { success: false, error: 'التسجيل مقفول حالياً. تواصل معنا لفتح حساب لشركتك.' }
+      return { success: false, error: 'التسجيل مغلق حالياً. تواصل معنا لفتح حساب لشركتك.' }
     }
     if (msg.includes('rate limit') || msg.includes('too many')) {
-      return { success: false, error: 'محاولات كتير في وقت قصير. استنى شوية وجرّب تاني.' }
+      return { success: false, error: 'محاولات كثيرة في وقت قصير. انتظر قليلاً ثم حاول مرة أخرى.' }
     }
     if (msg.includes('password')) {
-      return { success: false, error: 'كلمة المرور ضعيفة. استخدم 8 أحرف على الأقل فيها حروف وأرقام.', fieldErrors: { password: 'كلمة المرور ضعيفة.' } }
+      return { success: false, error: 'كلمة المرور ضعيفة. استخدم 8 أحرف على الأقل تحتوي على حروف وأرقام.', fieldErrors: { password: 'كلمة المرور ضعيفة.' } }
     }
-    return { success: false, error: 'تعذر إنشاء الحساب حالياً. حاول مرة أخرى بعد قليل.' }
+    return { success: false, error: 'تعذّر إنشاء الحساب حالياً. حاول مرة أخرى بعد قليل.' }
   }
 
   // With confirmations ON, Supabase hides "email exists" by returning a user
   // with no identities instead of an error.
   if (data.user && Array.isArray(data.user.identities) && data.user.identities.length === 0) {
-    return { success: false, error: 'البريد ده مسجل قبل كده. جرّب تسجيل الدخول.', fieldErrors: { email: 'البريد مسجل بالفعل.' } }
+    return { success: false, error: 'هذا البريد مسجّل مسبقاً. جرّب تسجيل الدخول.', fieldErrors: { email: 'البريد مسجل بالفعل.' } }
   }
 
   if (data.session) {
@@ -211,8 +211,8 @@ export async function resendConfirmation(email: string): Promise<{ success: bool
     return {
       success: false,
       error: /rate limit|too many|seconds/i.test(error.message)
-        ? 'استنى دقيقة قبل ما تطلب رسالة تانية.'
-        : 'تعذر إعادة الإرسال حالياً.',
+        ? 'انتظر دقيقة قبل طلب رسالة جديدة.'
+        : 'تعذّرت إعادة الإرسال حالياً.',
     }
   }
   return { success: true }

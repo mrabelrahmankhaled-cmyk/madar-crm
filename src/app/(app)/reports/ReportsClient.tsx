@@ -10,6 +10,7 @@ import { formatDistanceToNow } from 'date-fns'
 import { ar } from 'date-fns/locale'
 import { generateDynamicChartData, saveDashboardConfig, type ChartDataPoint } from '@/app/actions/reports'
 import { useRouter } from 'next/navigation'
+import { APP_LOCALE, APP_TIME_ZONE } from '@/lib/format/locale'
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Types
@@ -210,7 +211,7 @@ function DynamicWidget({ config, onRemove }: { config: ChartConfig; onRemove: (i
         <div className="flex items-center gap-3">
           {lastFetchedAt && (
             <span className="text-xs text-muted opacity-0 transition-opacity group-hover:opacity-100">
-              آخر تحديث: {lastFetchedAt.toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' })}
+              آخر تحديث: {lastFetchedAt.toLocaleTimeString(APP_LOCALE, { timeZone: APP_TIME_ZONE, hour: '2-digit', minute: '2-digit' })}
             </span>
           )}
           <button
@@ -539,7 +540,7 @@ export default function ReportsClient({
             </div>
             <div>
               <p className="font-bold text-ink group-hover:text-primary-ink transition">مكالمات الفريق اليوم</p>
-              <p className="mt-0.5 text-sm text-muted">سجل المكالمات ونتائجها (متصل/مش رد/مشغول)</p>
+              <p className="mt-0.5 text-sm text-muted">سجل المكالمات ونتائجها (متصل/لم يرد/مشغول)</p>
             </div>
           </Link>
 
@@ -552,7 +553,7 @@ export default function ReportsClient({
             </div>
             <div>
               <p className="font-bold text-ink group-hover:text-indigo-700 transition">تحديثات حالات العملاء اليوم</p>
-              <p className="mt-0.5 text-sm text-muted">كل العملاء اللي اتغيرت حالتهم النهارده</p>
+              <p className="mt-0.5 text-sm text-muted">جميع العملاء الذين تغيّرت حالتهم اليوم</p>
             </div>
           </Link>
         </div>

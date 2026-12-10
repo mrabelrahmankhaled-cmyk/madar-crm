@@ -95,7 +95,7 @@ export default function ActivatePlanForm({
               <option key={code} value={code}>{label}</option>
             ))}
           </select>
-          <span className="mt-1 block text-[11px] text-zinc-500">مثلاً: إنستاباي بالجنيه حتى لو السعر الرسمي بالدولار</span>
+          <span className="mt-1 block text-[11px] text-zinc-500">مثال: إنستاباي بالجنيه وإن كان السعر الرسمي بالدولار</span>
         </label>
         <label className="text-sm text-zinc-700">
           طريقة الدفع
@@ -113,7 +113,7 @@ export default function ActivatePlanForm({
         <label className="text-sm text-zinc-700">
           نهاية الفترة
           <input type="date" value={periodEnd} onChange={(e) => setPeriodEnd(e.target.value)} dir="ltr" className={`${inputCls} mt-1`} />
-          <span className="mt-1 block text-[11px] text-zinc-500">فاضي = شهر أو سنة من النهارده</span>
+          <span className="mt-1 block text-[11px] text-zinc-500">اتركه فارغاً لاحتساب شهر أو سنة من اليوم</span>
         </label>
       </div>
       <button type="submit" disabled={isPending} className={`${btnPrimary} w-full`}>

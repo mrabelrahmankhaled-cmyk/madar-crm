@@ -1,5 +1,6 @@
 'use server'
 
+import { endOfDayInAppTz } from '@/lib/format/locale'
 import { revalidatePath } from 'next/cache'
 import { z } from 'zod'
 import { platformClientOrNull } from '@/lib/platform/server'
@@ -24,9 +25,9 @@ function fail(prefix: string, message: string): PlatformResult {
   console.error(`[platform:${prefix}]`, message)
   if (/platform admin only/i.test(message)) return DENIED
   if (/not a pending request|no pending payment/i.test(message)) {
-    return { success: false, error: 'الطلب ده اتعالج قبل كده أو اتستبدل بطلب أحدث. حدّث الصفحة.' }
+    return { success: false, error: 'تمت معالجة هذا الطلب مسبقاً أو استُبدل بطلب أحدث. حدّث الصفحة.' }
   }
-  return { success: false, error: 'تعذر تنفيذ العملية. حاول مرة أخرى.' }
+  return { success: false, error: 'تعذّر تنفيذ العملية. حاول مرة أخرى.' }
 }
 
 const activateSchema = z.object({
@@ -43,17 +44,18 @@ const activateSchema = z.object({
 
 export async function activatePlan(raw: z.infer<typeof activateSchema>): Promise<PlatformResult> {
   const parsed = activateSchema.safeParse(raw)
-  if (!parsed.success) return { success: false, error: 'راجع بيانات التفعيل.' }
+  if (!parsed.success) return { success: false, error: 'يرجى مراجعة بيانات التفعيل.' }
   const supabase = await platformClientOrNull()
   if (!supabase) return DENIED
   const d = parsed.data
   let periodEnd: string | null = null
   if (d.periodEnd) {
-    const dt = new Date(`${d.periodEnd}T23:59:59`)
-    if (Number.isNaN(dt.getTime()) || dt.getTime() < Date.now()) {
-      return { success: false, error: 'تاريخ نهاية الفترة لازم يكون في المستقبل.' }
+    // End of the chosen day in the app time zone (not the server's UTC clock)
+    const iso = endOfDayInAppTz(d.periodEnd)
+    if (!iso || new Date(iso).getTime() < Date.now()) {
+      return { success: false, error: 'يجب أن يكون تاريخ نهاية الفترة في المستقبل.' }
     }
-    periodEnd = dt.toISOString()
+    periodEnd = iso
   }
   const { error } = await supabase.rpc('admin_activate_plan', {
     p_tenant_id: d.tenantId,
@@ -83,7 +85,7 @@ export async function rejectPayment(paymentId: string, reason: string): Promise<
 
 export async function extendTrial(tenantId: string, days: number): Promise<PlatformResult> {
   const parsed = z.object({ tenantId: uuid, days: z.number().int().min(1).max(90) }).safeParse({ tenantId, days })
-  if (!parsed.success) return { success: false, error: 'عدد الأيام لازم يكون من 1 لـ 90.' }
+  if (!parsed.success) return { success: false, error: 'يجب أن يكون عدد الأيام بين 1 و90.' }
   const supabase = await platformClientOrNull()
   if (!supabase) return DENIED
   const { error } = await supabase.rpc('admin_extend_trial', { p_tenant_id: tenantId, p_days: days })
@@ -94,7 +96,7 @@ export async function setSeatOverride(tenantId: string, seats: number | null): P
   const parsed = z
     .object({ tenantId: uuid, seats: z.number().int().min(1).max(10_000).nullable() })
     .safeParse({ tenantId, seats })
-  if (!parsed.success) return { success: false, error: 'عدد الموظفين لازم يكون من 1 لـ 10000.' }
+  if (!parsed.success) return { success: false, error: 'يجب أن يكون عدد الموظفين بين 1 و10000.' }
   const supabase = await platformClientOrNull()
   if (!supabase) return DENIED
   const { error } = await supabase.rpc('admin_set_seat_override', { p_tenant_id: tenantId, p_seats: seats })

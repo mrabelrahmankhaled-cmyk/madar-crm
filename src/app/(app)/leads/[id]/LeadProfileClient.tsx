@@ -48,6 +48,7 @@ import {
   type NoteWithAuthor as ServerNoteWithAuthor,
 } from '@/app/actions/notes'
 import { logWhatsAppInteraction, logPhoneCallInteraction } from '@/app/actions/engagement'
+import { APP_LOCALE, APP_TIME_ZONE } from '@/lib/format/locale'
 
 // ─────────────────────────────────────────────────────────────────────────────
 //  Types
@@ -79,7 +80,7 @@ const RESULT_CONFIG: Record<
   { label: string; icon: React.ReactNode; color: string; bg: string; border: string }
 > = {
   ANSWERED:  { label: 'متصل',   icon: <CheckCircle2 size={16} />, color: 'text-emerald-700', bg: 'bg-emerald-500/10', border: 'border-emerald-500/40' },
-  NO_ANSWER: { label: 'مش رد',  icon: <XCircle size={16} />,      color: 'text-red-700',    bg: 'bg-red-500/10',    border: 'border-red-500/40'    },
+  NO_ANSWER: { label: 'لم يرد',  icon: <XCircle size={16} />,      color: 'text-red-700',    bg: 'bg-red-500/10',    border: 'border-red-500/40'    },
   BUSY:      { label: 'مشغول',  icon: <PhoneOff size={16} />,     color: 'text-amber-700',   bg: 'bg-amber-500/10',   border: 'border-amber-500/40'   },
 }
 
@@ -90,7 +91,7 @@ const RESULT_CONFIG: Record<
 /** Format a datetime string in Arabic locale */
 function fmtDateTime(d: string): string {
   try {
-    return new Date(d).toLocaleString('ar-SA', {
+    return new Date(d).toLocaleString(APP_LOCALE, { timeZone: APP_TIME_ZONE, 
       year:   'numeric',
       month:  'short',
       day:    'numeric',
@@ -1030,7 +1031,7 @@ export default function LeadProfileClient({
                             <div className="flex items-center gap-2">
                               <time
                                 dateTime={note.created_at}
-                                title={new Date(note.created_at).toLocaleString('ar-SA')}
+                                title={new Date(note.created_at).toLocaleString(APP_LOCALE, { timeZone: APP_TIME_ZONE, day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' })}
                                 className="text-[11px] text-zinc-500"
                               >
                                 {relTime}
@@ -1140,7 +1141,7 @@ export default function LeadProfileClient({
                       if (mins < 60) return `منذ ${mins} دقيقة`
                       const hrs = Math.floor(mins / 60)
                       if (hrs < 24) return `منذ ${hrs} ساعة`
-                      return new Date(log.created_at).toLocaleDateString('ar-SA', { day: 'numeric', month: 'short', year: 'numeric' })
+                      return new Date(log.created_at).toLocaleDateString(APP_LOCALE, { timeZone: APP_TIME_ZONE, day: 'numeric', month: 'short', year: 'numeric' })
                     })()
 
                     return (
@@ -1167,7 +1168,7 @@ export default function LeadProfileClient({
                             {/* Timestamp */}
                             <time
                               dateTime={log.created_at}
-                              title={new Date(log.created_at).toLocaleString('ar-SA')}
+                              title={new Date(log.created_at).toLocaleString(APP_LOCALE, { timeZone: APP_TIME_ZONE, day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' })}
                               className="shrink-0 text-[11px] text-zinc-500"
                             >
                               {relTime}

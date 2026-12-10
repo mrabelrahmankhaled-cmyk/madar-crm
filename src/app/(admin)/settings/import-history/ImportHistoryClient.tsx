@@ -4,6 +4,7 @@ import { useState, useTransition } from 'react'
 import { Undo2, AlertTriangle, Loader2, Eye } from 'lucide-react'
 import { rollbackImport } from '@/app/actions/import'
 import Link from 'next/link'
+import { APP_LOCALE, APP_TIME_ZONE } from '@/lib/format/locale'
 
 export interface ImportHistoryRow {
   id: string
@@ -74,7 +75,7 @@ export default function ImportHistoryClient({ history }: { history: ImportHistor
               return (
                 <tr key={row.id} className="hover:bg-zinc-50 transition">
                   <td className="px-4 py-3 text-zinc-700">
-                    {new Date(row.created_at).toLocaleString('ar-EG', { dateStyle: 'medium', timeStyle: 'short' })}
+                    {new Date(row.created_at).toLocaleString(APP_LOCALE, { timeZone: APP_TIME_ZONE, day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' })}
                   </td>
                   <td className="px-4 py-3 font-medium text-ink">
                     {row.user?.full_name || 'غير معروف'}

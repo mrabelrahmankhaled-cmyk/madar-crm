@@ -27,7 +27,7 @@ export default function PendingQueue({ payments }: { payments: PaymentRow[] }) {
     return (
       <div className="rounded-2xl border border-dashed border-line p-8 text-center text-muted">
         <Inbox size={28} className="mx-auto mb-2 opacity-60" />
-        مفيش طلبات معلقة دلوقتي.
+        لا توجد طلبات معلّقة حالياً.
         {toast && <p className="mt-3 text-sm text-emerald-700">{toast}</p>}
       </div>
     )
@@ -40,7 +40,7 @@ export default function PendingQueue({ payments }: { payments: PaymentRow[] }) {
       )}
 
       {payments.map((p) => {
-        const wa = waLink(p.contact_phone, `أهلاً ${p.contact_name ?? ''}، بخصوص طلب اشتراك ${p.tenant_name}`)
+        const wa = waLink(p.contact_phone, `مرحباً ${p.contact_name ?? ''}، بخصوص طلب اشتراك ${p.tenant_name}`)
         return (
           <article
             key={p.id}
@@ -114,7 +114,7 @@ export default function PendingQueue({ payments }: { payments: PaymentRow[] }) {
       {activating && (
         <Modal title={`تفعيل اشتراك: ${activating.tenant_name}`} onClose={() => setActivating(null)}>
           <p className="mb-3 text-sm text-muted">
-            اتأكد إن التحويل وصل فعلاً. تقدر تعدّل الباقة أو المدة أو المبلغ لو اتفقت مع العميل على حاجة مختلفة.
+            تأكّد من وصول التحويل فعلاً. يمكنك تعديل الباقة أو المدة أو المبلغ إذا اتفقت مع العميل على خلاف ذلك.
           </p>
           <ActivatePlanForm
             tenantId={activating.tenant_id}
@@ -168,7 +168,7 @@ function RejectDialog({ payment, onClose, onDone }: { payment: PaymentRow; onClo
     <Modal title={`رفض طلب: ${payment.tenant_name}`} onClose={onClose}>
       <form onSubmit={submit} className="space-y-3">
         <ErrorNote message={error} />
-        <p className="text-sm text-muted">السبب هيظهر لأدمن الشركة في صفحة الاشتراك، فاكتبه بشكل واضح.</p>
+        <p className="text-sm text-muted">سيظهر السبب لمدير الشركة في صفحة الاشتراك، فاكتبه بوضوح.</p>
         <div className="flex flex-wrap gap-2">
           {QUICK_REASONS.map((r) => (
             <button key={r} type="button" onClick={() => setReason(r)} className="rounded-lg border border-line px-2.5 py-1 text-xs text-zinc-700 hover:border-primary/50">

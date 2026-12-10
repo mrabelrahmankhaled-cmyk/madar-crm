@@ -38,6 +38,7 @@ import { exportLeadsData } from '@/app/actions/export'
 import { logPhoneCallInteraction } from '@/app/actions/engagement'
 import { toggleHideRejectedLeads } from '@/app/actions/settings'
 import { formatPhoneDisplay } from '@/lib/utils/phone'
+import { APP_LOCALE, APP_TIME_ZONE } from '@/lib/format/locale'
 // import * as XLSX from 'xlsx'
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -1553,7 +1554,7 @@ export default function LeadsPageClient({
                               <td key={col.id} className="px-6 py-4 text-muted">
                                 <div className="flex items-center gap-2">
                                   <Clock size={14} className="opacity-50" />
-                                  <span dir="ltr">{lead.updated_at ? new Date(lead.updated_at).toLocaleString('ar-EG', { dateStyle: 'short', timeStyle: 'short' }) : '—'}</span>
+                                  <span dir="ltr">{lead.updated_at ? new Date(lead.updated_at).toLocaleString(APP_LOCALE, { timeZone: APP_TIME_ZONE, day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' }) : '—'}</span>
                                 </div>
                               </td>
                             )

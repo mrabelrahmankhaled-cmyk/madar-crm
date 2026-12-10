@@ -19,6 +19,13 @@ import type { AppRole } from '@/types/database'
 //  Nav link definitions
 // ─────────────────────────────────────────────────────────────────────────────
 
+const SIDEBAR_ROLE_LABELS: Record<string, string> = {
+  ADMIN:            'مدير النظام',
+  SALES_SUPERVISOR: 'مشرف مبيعات',
+  DATA_MANAGER:     'مدير بيانات',
+  SALES_REP:        'موظف مبيعات',
+}
+
 interface NavItem {
   labelAr:  string
   labelEn:  string
@@ -126,7 +133,7 @@ export default function Sidebar({
 
       {/* ── Navigation ────────────────────────────────────────────────── */}
       <nav className="flex-1 overflow-y-auto px-3 py-4">
-        <p className="mb-2 px-2 text-[10px] font-bold uppercase tracking-widest text-zinc-500">
+        <p className="mb-2 px-2 text-xs font-bold text-zinc-500">
           القائمة الرئيسية
         </p>
         <ul className="space-y-0.5" role="list">
@@ -174,17 +181,6 @@ export default function Sidebar({
                     </span>
                   )}
 
-                  {/* English label */}
-                  <span
-                    className={[
-                      'text-[10px] leading-none uppercase tracking-wider',
-                      isActive ? 'text-primary-ink' : 'text-zinc-500',
-                    ].join(' ')}
-                    dir="ltr"
-                  >
-                    {item.labelEn}
-                  </span>
-
                   {isActive && (
                     <ChevronLeft
                       size={14}
@@ -202,8 +198,8 @@ export default function Sidebar({
       <div className="border-t border-line px-4 py-3">
         <div className="flex items-center gap-2">
           <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" aria-hidden="true" />
-          <span className="text-[11px] font-semibold uppercase tracking-wider text-zinc-500">
-            {userRole.replace('_', ' ')}
+          <span className="text-xs font-semibold text-zinc-500">
+            {SIDEBAR_ROLE_LABELS[userRole] ?? userRole}
           </span>
         </div>
       </div>

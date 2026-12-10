@@ -3,6 +3,7 @@ import { requirePlatformAdmin } from '@/lib/platform/server'
 import PendingQueue from '@/components/platform/PendingQueue'
 import { formatMoney } from '@/lib/billing/subscription'
 import type { PaymentRow } from '@/lib/platform/format'
+import { APP_LOCALE, APP_TIME_ZONE } from '@/lib/format/locale'
 
 export const metadata = { title: 'نظرة عامة — لوحة المنصة' }
 
@@ -49,7 +50,7 @@ export default async function SuperAdminOverview() {
     <div className="space-y-8">
       {(kpiError || payError) && (
         <p className="rounded-xl border border-red-500/30 bg-red-500/10 p-3 text-sm text-red-700">
-          تعذر تحميل بعض البيانات. حدّث الصفحة.
+          تعذّر تحميل بعض البيانات. حدّث الصفحة.
         </p>
       )}
 
@@ -57,22 +58,22 @@ export default async function SuperAdminOverview() {
       <section className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-primary-border bg-primary-soft/60 p-5">
         <div>
           <p className="text-sm text-primary-ink">طلبات دفع في انتظار المراجعة</p>
-          <p className="text-4xl font-black text-ink">{(k?.pending_payments ?? queue.length).toLocaleString('ar-EG')}</p>
+          <p className="text-4xl font-black text-ink">{(k?.pending_payments ?? queue.length).toLocaleString(APP_LOCALE)}</p>
         </div>
         <p className="max-w-md text-sm text-zinc-700">
-          راجع التحويل، وبعدين فعّل الاشتراك أو ارفضه مع كتابة السبب. السبب هيظهر لأدمن الشركة في صفحة الاشتراك.
+          راجع التحويل، ثم فعّل الاشتراك أو ارفضه مع ذكر السبب. سيظهر السبب لمدير الشركة في صفحة الاشتراك.
         </p>
       </section>
 
       {/* KPIs */}
       {k && (
         <section className="grid grid-cols-2 gap-3 md:grid-cols-4">
-          {card('إجمالي الشركات', Number(k.tenants_total).toLocaleString('ar-EG'), '/super-admin/tenants')}
-          {card('شركات مدفوعة نشطة', Number(k.tenants_paying).toLocaleString('ar-EG'), '/super-admin/tenants?status=active')}
-          {card('تجارب نشطة', Number(k.trials_active).toLocaleString('ar-EG'), '/super-admin/tenants?status=trial')}
-          {card('تنتهي خلال 3 أيام', Number(k.trials_ending_3d).toLocaleString('ar-EG'), '/super-admin/tenants?ending=3', Number(k.trials_ending_3d) > 0 ? 'warn' : 'default')}
-          {card('متأخر السداد', Number(k.past_due).toLocaleString('ar-EG'), '/super-admin/tenants?status=past_due', Number(k.past_due) > 0 ? 'warn' : 'default')}
-          {card('موقوفة', Number(k.suspended).toLocaleString('ar-EG'), '/super-admin/tenants?status=suspended', Number(k.suspended) > 0 ? 'danger' : 'default')}
+          {card('إجمالي الشركات', Number(k.tenants_total).toLocaleString(APP_LOCALE), '/super-admin/tenants')}
+          {card('شركات مدفوعة نشطة', Number(k.tenants_paying).toLocaleString(APP_LOCALE), '/super-admin/tenants?status=active')}
+          {card('تجارب نشطة', Number(k.trials_active).toLocaleString(APP_LOCALE), '/super-admin/tenants?status=trial')}
+          {card('تنتهي خلال 3 أيام', Number(k.trials_ending_3d).toLocaleString(APP_LOCALE), '/super-admin/tenants?ending=3', Number(k.trials_ending_3d) > 0 ? 'warn' : 'default')}
+          {card('متأخر السداد', Number(k.past_due).toLocaleString(APP_LOCALE), '/super-admin/tenants?status=past_due', Number(k.past_due) > 0 ? 'warn' : 'default')}
+          {card('موقوفة', Number(k.suspended).toLocaleString(APP_LOCALE), '/super-admin/tenants?status=suspended', Number(k.suspended) > 0 ? 'danger' : 'default')}
           <MrrCard mrr={k.mrr} unpriced={Number(k.paying_without_price) || 0} />
         </section>
       )}
@@ -105,7 +106,7 @@ function MrrCard({ mrr, unpriced }: { mrr: Record<string, number | string> | nul
         </div>
       )}
       {unpriced > 0 && (
-        <p className="mt-1 text-[11px] text-amber-700">{unpriced} شركة مدفوعة من غير مبلغ أو سعر مسجل (مش محسوبة)</p>
+        <p className="mt-1 text-[11px] text-amber-700">{unpriced} شركة مدفوعة دون مبلغ أو سعر مسجّل (غير محتسبة)</p>
       )}
     </div>
   )

@@ -17,12 +17,12 @@ export const signupSchema = z
     companyName: z
       .string()
       .trim()
-      .min(2, 'اسم الشركة لازم يكون حرفين على الأقل.')
+      .min(2, 'يجب ألا يقل اسم الشركة عن حرفين.')
       .max(100, 'اسم الشركة طويل جداً.'),
     fullName: z
       .string()
       .trim()
-      .min(2, 'اكتب اسمك بالكامل.')
+      .min(2, 'أدخل اسمك الكامل.')
       .max(100, 'الاسم طويل جداً.'),
     email: z.string().trim().toLowerCase().email('البريد الإلكتروني غير صحيح.'),
     phone: z
@@ -31,12 +31,12 @@ export const signupSchema = z
       .refine((v) => {
         const digits = normalizePhone(v).replace('+', '')
         return digits.length >= 8 && digits.length <= 15
-      }, 'رقم الموبايل غير صحيح (اكتبه بكود الدولة، مثال: 201001234567+).'),
+      }, 'رقم الجوال غير صحيح (أدخله مع رمز الدولة، مثال: 201001234567+).'),
     password: z
       .string()
-      .min(8, 'كلمة المرور لازم تكون 8 أحرف على الأقل.')
+      .min(8, 'يجب ألا تقل كلمة المرور عن 8 أحرف.')
       .max(72, 'كلمة المرور طويلة جداً.')
-      .refine((v) => /[A-Za-z]/.test(v) && /\d/.test(v), 'كلمة المرور لازم يكون فيها حروف وأرقام.'),
+      .refine((v) => /[A-Za-z]/.test(v) && /\d/.test(v), 'يجب أن تحتوي كلمة المرور على حروف وأرقام.'),
     confirmPassword: z.string(),
   })
   .refine((d) => d.password === d.confirmPassword, {

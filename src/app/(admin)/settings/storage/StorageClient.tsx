@@ -80,8 +80,8 @@ export default function StorageClient({ leadsCount, usersCount, logsCount }: Sto
               <h3 className="text-base font-bold text-ink">العملاء المحتملون (Leads)</h3>
             </div>
             <div className={`text-xl font-bold font-mono flex items-center gap-2 ${getTextColor(leadsPct)}`} dir="ltr">
-              <span>{leadsCount.toLocaleString()}</span>
-              <span className="text-sm font-normal text-zinc-500">/ {LIMITS.LEADS.toLocaleString()}</span>
+              <span>{leadsCount.toLocaleString('en-US')}</span>
+              <span className="text-sm font-normal text-zinc-500">/ {LIMITS.LEADS.toLocaleString('en-US')}</span>
             </div>
           </div>
           <div className="relative h-3 w-full overflow-hidden rounded-full bg-canvas shadow-inner">
@@ -105,8 +105,8 @@ export default function StorageClient({ leadsCount, usersCount, logsCount }: Sto
               <h3 className="text-base font-bold text-ink">المستخدمون (Users)</h3>
             </div>
             <div className={`text-xl font-bold font-mono flex items-center gap-2 ${getTextColor(usersPct)}`} dir="ltr">
-              <span>{usersCount.toLocaleString()}</span>
-              <span className="text-sm font-normal text-zinc-500">/ {LIMITS.USERS.toLocaleString()}</span>
+              <span>{usersCount.toLocaleString('en-US')}</span>
+              <span className="text-sm font-normal text-zinc-500">/ {LIMITS.USERS.toLocaleString('en-US')}</span>
             </div>
           </div>
           <div className="relative h-3 w-full overflow-hidden rounded-full bg-canvas shadow-inner">
@@ -130,8 +130,8 @@ export default function StorageClient({ leadsCount, usersCount, logsCount }: Sto
               <h3 className="text-base font-bold text-ink">سجل التدقيق (Audit Logs)</h3>
             </div>
             <div className={`text-xl font-bold font-mono flex items-center gap-2 ${getTextColor(logsPct)}`} dir="ltr">
-              <span>{logsCount.toLocaleString()}</span>
-              <span className="text-sm font-normal text-zinc-500">/ {LIMITS.LOGS.toLocaleString()}</span>
+              <span>{logsCount.toLocaleString('en-US')}</span>
+              <span className="text-sm font-normal text-zinc-500">/ {LIMITS.LOGS.toLocaleString('en-US')}</span>
             </div>
           </div>
           <div className="relative h-3 w-full overflow-hidden rounded-full bg-canvas shadow-inner">

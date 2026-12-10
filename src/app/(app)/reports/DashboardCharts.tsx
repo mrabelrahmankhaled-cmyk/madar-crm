@@ -301,7 +301,7 @@ function MetricCard({
         {icon}
         <span className="text-xs font-semibold text-muted">{title}</span>
       </div>
-      <p className="text-3xl font-bold text-ink">{value.toLocaleString()}</p>
+      <p className="text-3xl font-bold text-ink">{value.toLocaleString('en-US')}</p>
     </div>
   )
 }

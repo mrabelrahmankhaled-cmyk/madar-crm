@@ -7,6 +7,7 @@ import { logCall, type CallResult } from '@/app/actions/calls'
 import { createClient } from '@/lib/supabase/client'
 import { formatDistanceToNow } from 'date-fns'
 import { ar } from 'date-fns/locale'
+import { APP_LOCALE, APP_TIME_ZONE } from '@/lib/format/locale'
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Types
@@ -37,7 +38,7 @@ interface CallsPageClientProps {
 // ─────────────────────────────────────────────────────────────────────────────
 const RESULT_CONFIG: Record<CallResult, { label: string; icon: React.ReactNode; color: string; bg: string; ring: string }> = {
   ANSWERED:  { label: 'متصل', icon: <CheckCircle2 size={15} />, color: 'text-emerald-700', bg: 'bg-emerald-500/10', ring: 'ring-emerald-500/20' },
-  NO_ANSWER: { label: 'مش رد', icon: <XCircle size={15} />,      color: 'text-red-700',    bg: 'bg-red-500/10',    ring: 'ring-red-500/20'    },
+  NO_ANSWER: { label: 'لم يرد', icon: <XCircle size={15} />,      color: 'text-red-700',    bg: 'bg-red-500/10',    ring: 'ring-red-500/20'    },
   BUSY:      { label: 'مشغول', icon: <PhoneOff size={15} />,     color: 'text-amber-700',   bg: 'bg-amber-500/10',   ring: 'ring-amber-500/20'   },
 }
 
@@ -166,7 +167,7 @@ export default function CallsPageClient({ initialCalls, currentUserName }: Calls
               <div>
                 <h1 className="text-xl sm:text-2xl font-bold text-ink">مكالمات الفريق اليوم</h1>
                 <p className="text-xs sm:text-sm text-muted">
-                  {new Date().toLocaleDateString('ar-EG', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' })}
+                  {new Date().toLocaleDateString(APP_LOCALE, { timeZone: APP_TIME_ZONE, weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' })}
                 </p>
               </div>
             </div>
@@ -184,7 +185,7 @@ export default function CallsPageClient({ initialCalls, currentUserName }: Calls
         <div className="mb-6 grid grid-cols-3 gap-3 sm:gap-4" dir="rtl">
           {[
             { label: 'متصل', count: answered, color: 'text-emerald-700', bg: 'bg-emerald-500/10', icon: <CheckCircle2 size={18} /> },
-            { label: 'مش رد', count: noAnswer, color: 'text-red-700',    bg: 'bg-red-500/10',    icon: <XCircle size={18} /> },
+            { label: 'لم يرد', count: noAnswer, color: 'text-red-700',    bg: 'bg-red-500/10',    icon: <XCircle size={18} /> },
             { label: 'مشغول',  count: busy,     color: 'text-amber-700',   bg: 'bg-amber-500/10',   icon: <PhoneOff size={18} /> },
           ].map(s => (
             <div key={s.label} className="flex flex-col items-center justify-center gap-2 rounded-2xl border border-line bg-surface p-3 sm:flex-row sm:justify-start sm:gap-4 sm:p-4">

@@ -15,6 +15,7 @@ import {
 import { createClient } from '@/lib/supabase/client'
 import MessageBubble from './MessageBubble'
 import type { Chat, Message } from './types'
+import { APP_LOCALE, APP_TIME_ZONE } from '@/lib/format/locale'
 
 // ─────────────────────────────────────────────────────────────────────────────
 //  Constants
@@ -524,7 +525,7 @@ function formatDateLabel(date: Date): string {
   )
   if (diffDays === 0) return 'اليوم'
   if (diffDays === 1) return 'أمس'
-  return new Date(date).toLocaleDateString('ar-EG', {
+  return new Date(date).toLocaleDateString(APP_LOCALE, { timeZone: APP_TIME_ZONE, 
     weekday: 'long',
     day: 'numeric',
     month: 'long',

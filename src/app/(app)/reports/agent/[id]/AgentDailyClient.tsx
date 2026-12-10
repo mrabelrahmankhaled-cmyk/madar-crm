@@ -2,6 +2,7 @@
 
 import { ArrowRight, Activity, Phone, Edit, UserPlus, Trash } from 'lucide-react'
 import { useRouter } from 'next/navigation'
+import { APP_LOCALE, APP_TIME_ZONE } from '@/lib/format/locale'
 
 interface Interaction {
   id: string
@@ -84,7 +85,7 @@ export default function AgentDailyClient({ agentName, agentId, interactions }: A
                       onClick={() => router.push(`/leads/${interaction.lead_id}`)}
                     >
                       <td className="px-6 py-4 font-mono text-muted whitespace-nowrap">
-                        {new Date(interaction.timestamp).toLocaleTimeString('ar-EG', {
+                        {new Date(interaction.timestamp).toLocaleTimeString(APP_LOCALE, { timeZone: APP_TIME_ZONE, 
                           hour: '2-digit',
                           minute: '2-digit'
                         })}

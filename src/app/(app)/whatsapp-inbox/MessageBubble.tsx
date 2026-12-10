@@ -3,6 +3,7 @@
 import { useState } from 'react'
 import { Check, CheckCheck, Clock, FileText, AlertTriangle } from 'lucide-react'
 import type { Message, MsgContentType } from './types'
+import { APP_LOCALE, APP_TIME_ZONE } from '@/lib/format/locale'
 
 // ─────────────────────────────────────────────────────────────────────────────
 //  MessageBubble
@@ -212,7 +213,7 @@ export default function MessageBubble({ message, contactName }: Props) {
   const isTextMessage  = message.content_type === 'text' || !isMediaMessage
 
   // Time formatting (e.g. "10:30 م")
-  const time = new Date(message.sent_at).toLocaleTimeString('ar-EG', {
+  const time = new Date(message.sent_at).toLocaleTimeString(APP_LOCALE, { timeZone: APP_TIME_ZONE, 
     hour: '2-digit',
     minute: '2-digit',
   })

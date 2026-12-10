@@ -31,7 +31,7 @@ export async function createUser(data: {
       return {
         success: false,
         code: 'SEAT_LIMIT' as const,
-        error: `وصلت للحد الأقصى لباقتك (${sub.seat_limit} موظف). رقّي الباقة أو أوقف حساب موظف غير نشط.`,
+        error: `بلغت الحد الأقصى لباقتك (${sub.seat_limit} موظف). رقِّ الباقة أو أوقف حساب موظف غير نشط.`,
       }
     }
 
@@ -53,7 +53,7 @@ export async function createUser(data: {
       console.error('createUser auth error:', authError)
       // handle_new_user() rejects the insert when the workspace is at its seat limit
       if (/database error/i.test(authError.message)) {
-        return { success: false, code: 'SEAT_LIMIT' as const, error: 'تعذر إنشاء الموظف. غالباً وصلت للحد الأقصى لعدد المستخدمين في باقتك.' }
+        return { success: false, code: 'SEAT_LIMIT' as const, error: 'تعذّر إنشاء الموظف. على الأرجح بلغت الحد الأقصى لعدد المستخدمين في باقتك.' }
       }
       return { success: false, error: authError.message }
     }

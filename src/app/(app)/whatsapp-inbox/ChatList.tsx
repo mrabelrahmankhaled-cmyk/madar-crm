@@ -3,6 +3,7 @@
 import { useState, useMemo } from 'react'
 import { Search, MessageSquare, X } from 'lucide-react'
 import type { Chat } from './types'
+import { APP_LOCALE, APP_TIME_ZONE } from '@/lib/format/locale'
 
 // ─────────────────────────────────────────────────────────────────────────────
 //  ChatList
@@ -29,14 +30,14 @@ function formatChatTime(iso: string | null): string {
 
   if (diff < dayMs && now.getDate() === date.getDate()) {
     // Today → show time
-    return date.toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' })
+    return date.toLocaleTimeString(APP_LOCALE, { timeZone: APP_TIME_ZONE, hour: '2-digit', minute: '2-digit' })
   }
   if (diff < 2 * dayMs) return 'أمس'
   if (diff < 7 * dayMs) {
     const days = ['الأحد', 'الاثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت']
     return days[date.getDay()]
   }
-  return date.toLocaleDateString('ar-EG', { day: 'numeric', month: 'numeric' })
+  return date.toLocaleDateString(APP_LOCALE, { timeZone: APP_TIME_ZONE, day: 'numeric', month: 'short' })
 }
 
 // ── Contact display name ───────────────────────────────────────────────────────

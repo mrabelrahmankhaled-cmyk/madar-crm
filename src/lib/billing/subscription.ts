@@ -1,3 +1,4 @@
+import { APP_LOCALE, APP_TIME_ZONE, calendarDaysUntil } from '@/lib/format/locale'
 /**
  * Shared billing helpers (safe to import from server and client components).
  */
@@ -72,7 +73,7 @@ export function formatMoney(value: number | string, currency = 'USD'): string {
   const fraction = Number.isInteger(n) ? 0 : 2
   try {
     if (code === 'EGP') {
-      return new Intl.NumberFormat('ar-EG', {
+      return new Intl.NumberFormat(APP_LOCALE, {
         style: 'currency', currency: 'EGP', minimumFractionDigits: fraction, maximumFractionDigits: fraction,
       }).format(n)
     }
@@ -152,14 +153,24 @@ export function formatDate(value: string | null | undefined): string {
   if (!value) return '—'
   const d = new Date(value)
   if (Number.isNaN(d.getTime())) return '—'
-  return d.toLocaleDateString('ar-EG', { year: 'numeric', month: 'long', day: 'numeric' })
+  return d.toLocaleDateString(APP_LOCALE, { timeZone: APP_TIME_ZONE, year: 'numeric', month: 'long', day: 'numeric' })
+}
+
+/**
+ * Calendar days left in the current trial / paid period, counted in the app
+ * time zone (a period ending tomorrow = 1, whatever the time of day).
+ */
+export function daysRemaining(sub: Pick<MySubscription, 'status' | 'trial_ends_at' | 'current_period_end'>): number | null {
+  const end = sub.status === 'trial' ? sub.trial_ends_at : sub.current_period_end
+  if (!end) return null
+  return Math.max(0, calendarDaysUntil(end))
 }
 
 /** Arabic day count: يوم واحد / يومين / ٣ أيام / ١٥ يوم */
 export function daysLabel(n: number): string {
   if (n <= 0) return 'أقل من يوم'
   if (n === 1) return 'يوم واحد'
-  if (n === 2) return 'يومين'
-  const num = n.toLocaleString('ar-EG')
-  return n <= 10 ? `${num} أيام` : `${num} يوم`
+  if (n === 2) return 'يومان'
+  const num = n.toLocaleString(APP_LOCALE)
+  return n <= 10 ? `${num} أيام` : `${num} يوماً`
 }

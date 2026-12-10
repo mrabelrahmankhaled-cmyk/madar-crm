@@ -89,7 +89,7 @@ export default function SignupPage() {
             <div className="mb-7 flex flex-col items-center gap-3 text-center">
               <Logo size="lg" />
               <h1 className="text-xl font-extrabold text-ink">سجّل شركتك في {BRAND_NAME}</h1>
-              <p className="text-sm text-muted">تجربة مجانية 14 يوم، من غير بطاقة ائتمان.</p>
+              <p className="text-sm text-muted">تجربة مجانية لمدة 14 يوماً، دون الحاجة إلى بطاقة ائتمان.</p>
             </div>
 
             {serverError && (
@@ -104,7 +104,7 @@ export default function SignupPage() {
               {field('fullName', 'اسم المسؤول', <User size={16} />, { autoComplete: 'name', placeholder: 'الاسم بالكامل' })}
               <div className="grid gap-4 sm:grid-cols-2">
                 {field('email', 'البريد الإلكتروني', <Mail size={16} />, { type: 'email', dir: 'ltr', autoComplete: 'email', placeholder: 'you@company.com' })}
-                {field('phone', 'رقم الموبايل', <Phone size={16} />, { type: 'tel', dir: 'ltr', autoComplete: 'tel', placeholder: '+201001234567' })}
+                {field('phone', 'رقم الجوال', <Phone size={16} />, { type: 'tel', dir: 'ltr', autoComplete: 'tel', placeholder: '+201001234567' })}
               </div>
               <div className="grid gap-4 sm:grid-cols-2">
                 <div>
@@ -138,7 +138,7 @@ export default function SignupPage() {
                   type: showPassword ? 'text' : 'password', dir: 'ltr', autoComplete: 'new-password',
                 })}
               </div>
-              <p className="text-xs text-zinc-500">8 أحرف على الأقل، فيها حروف وأرقام.</p>
+              <p className="text-xs text-zinc-500">8 أحرف على الأقل، تحتوي على حروف وأرقام.</p>
 
               <button
                 type="submit"
@@ -151,7 +151,7 @@ export default function SignupPage() {
             </form>
 
             <p className="mt-6 text-center text-sm text-muted">
-              عندك حساب بالفعل؟{' '}
+              لديك حساب بالفعل؟{' '}
               <Link href="/login" className="font-semibold text-primary-ink hover:text-primary-ink">
                 تسجيل الدخول
               </Link>
@@ -172,10 +172,10 @@ function CheckInbox({ email }: { email: string }) {
       <div className="w-full max-w-md rounded-3xl border border-primary-border bg-surface p-8 text-center shadow-2xl">
         <MailCheck size={44} className="mx-auto mb-4 text-emerald-700" />
         <h1 className="mb-2 text-xl font-extrabold text-ink">أكّد بريدك الإلكتروني</h1>
-        <p className="mb-1 text-sm text-zinc-700">بعتنالك رسالة تأكيد على:</p>
+        <p className="mb-1 text-sm text-zinc-700">أرسلنا رسالة تأكيد إلى:</p>
         <p className="mb-4 font-mono text-sm text-primary-ink" dir="ltr">{email}</p>
         <p className="mb-6 text-sm text-muted">
-          اضغط على الرابط اللي في الرسالة وهتدخل على حساب شركتك على طول. لو مش لاقيها، بص في الـ Spam.
+          اضغط على الرابط الموجود في الرسالة للدخول إلى حساب شركتك مباشرة. إن لم تجدها، تحقّق من مجلد الرسائل غير المرغوب فيها.
         </p>
         <button
           type="button"
@@ -183,7 +183,7 @@ function CheckInbox({ email }: { email: string }) {
           onClick={() =>
             startTransition(async () => {
               const res = await resendConfirmation(email)
-              setStatus(res.success ? 'تم إرسال رسالة جديدة.' : res.error ?? 'تعذر الإرسال.')
+              setStatus(res.success ? 'تم إرسال رسالة جديدة.' : res.error ?? 'تعذّر الإرسال.')
             })
           }
           className="mb-3 inline-flex items-center gap-2 rounded-xl border border-line px-5 py-2 text-sm text-ink hover:border-primary/50 disabled:opacity-60"
@@ -193,7 +193,7 @@ function CheckInbox({ email }: { email: string }) {
         </button>
         {status && <p className="mb-3 text-xs text-muted">{status}</p>}
         <p className="text-sm">
-          <Link href="/login" className="text-primary-ink hover:text-primary-ink">الذهاب لتسجيل الدخول</Link>
+          <Link href="/login" className="text-primary-ink hover:text-primary-ink">الانتقال إلى تسجيل الدخول</Link>
         </p>
       </div>
     </main>

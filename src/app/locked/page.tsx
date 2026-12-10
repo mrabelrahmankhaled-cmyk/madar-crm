@@ -37,7 +37,7 @@ function reasonFor(sub: MySubscription | null): { title: string; body: string } 
     case 'cancelled':
       return {
         title: 'تم إلغاء الاشتراك',
-        body: `اشتراك «${sub.tenant_name}» ملغي. تقدر تعيد تفعيله في أي وقت.`,
+        body: `اشتراك «${sub.tenant_name}» ملغى. يمكنك إعادة تفعيله في أي وقت.`,
       }
     default:
       return { title: 'الحساب غير متاح حالياً', body: `حساب «${sub.tenant_name}» غير متاح حالياً.` }
@@ -94,14 +94,14 @@ export default async function LockedPage() {
           <p className="mb-4 text-zinc-700">{reason.body}</p>
           <p className="mx-auto flex max-w-md items-center justify-center gap-2 rounded-xl bg-emerald-500/10 px-4 py-2 text-sm text-emerald-700">
             <ShieldCheck size={16} />
-            كل بياناتك محفوظة بالكامل، وهترجع زي ما هي أول ما الاشتراك يتفعّل.
+            جميع بياناتك محفوظة بالكامل، وستعود كما هي فور تفعيل الاشتراك.
           </p>
         </section>
 
         {/* Admin: renew / upgrade. Employee: ask your manager. */}
         {sub && isAdmin ? (
           <section className="space-y-4">
-            <h2 className="text-center text-lg font-bold text-ink">اختار باقتك وجدّد الاشتراك</h2>
+            <h2 className="text-center text-lg font-bold text-ink">اختر باقتك وجدّد الاشتراك</h2>
             <PlanRequestPanel
               plans={plans}
               currentPlanId={sub.plan_id}
@@ -116,8 +116,8 @@ export default async function LockedPage() {
             <UserRound size={28} className="mx-auto mb-3 text-muted" />
             <p className="text-ink">
               {sub
-                ? 'من فضلك راجع مدير الشركة لتجديد الاشتراك. أول ما يتجدد، هتقدر تدخل على طول.'
-                : 'لو شايف إن ده خطأ، تواصل مع مدير الشركة.'}
+                ? 'يرجى التواصل مع مدير الشركة لتجديد الاشتراك، وستتمكن من الدخول فور التجديد.'
+                : 'إن كنت ترى أن هذا خطأ، تواصل مع مدير الشركة.'}
             </p>
           </section>
         )}

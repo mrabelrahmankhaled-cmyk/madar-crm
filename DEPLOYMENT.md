@@ -124,6 +124,7 @@ where n.nspname = 'public' and c.relkind = 'r' and not c.relrowsecurity;
 |---|---|
 | `NEXT_PUBLIC_BRAND_NAME` | `مدار` (default if empty) — product name in the logo, sidebar, browser title, PWA name |
 | `NEXT_PUBLIC_BRAND_TAGLINE` | default `نظام إدارة العملاء والمبيعات لفرق المبيعات العربية` — page description |
+| `NEXT_PUBLIC_APP_TIMEZONE` | default `Africa/Cairo` — time zone for all dates/times shown in the app (IANA name, e.g. `Asia/Riyadh`) |
 | `NEXT_PUBLIC_SALES_CONTACT_URL` | e.g. `https://wa.me/2010xxxxxxx` — "تواصل معنا" link for plans without a price |
 | `GROQ_API_KEY` | AI assistant (`/api/chat`) disabled without it |
 | `WA_VERIFY_TOKEN` | WhatsApp Cloud API webhook verification (only when you connect Meta) |

@@ -69,7 +69,7 @@ export async function toggleUserStatus(userId: string, isActive: boolean) {
   if (error) {
     console.error('[toggleUserStatus] Error:', error.message)
     if (/seat limit/i.test(error.message)) {
-      return { success: false, error: 'وصلت للحد الأقصى لعدد المستخدمين في باقتك. رقّي الباقة من صفحة الاشتراك أو أوقف مستخدم آخر.' }
+      return { success: false, error: 'بلغت الحد الأقصى لعدد المستخدمين في باقتك. رقِّ الباقة من صفحة الاشتراك أو أوقف مستخدماً آخر.' }
     }
     return { success: false, error: 'حدث خطأ أثناء تحديث حالة المستخدم.' }
   }

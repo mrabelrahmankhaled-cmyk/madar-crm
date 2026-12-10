@@ -31,14 +31,14 @@ export default function SeatLimitDialog({
               <X size={18} />
             </button>
           </div>
-          <h3 className="mb-2 text-lg font-bold text-ink">وصلت للحد الأقصى للمستخدمين</h3>
+          <h3 className="mb-2 text-lg font-bold text-ink">بلغت الحد الأقصى للمستخدمين</h3>
           <p className="mb-1 text-sm text-zinc-700">
-            باقتك الحالية بتسمح بـ {limit} مستخدم، وعندك دلوقتي {used} مستخدم نشط.
+            تسمح باقتك الحالية بـ {limit} مستخدم، ولديك حالياً {used} مستخدم نشط.
           </p>
           <p className="mb-6 text-sm text-muted">
             {canUpgrade
-              ? 'رقّي الباقة عشان تضيف موظفين أكتر، أو أوقف حساب موظف مش بيستخدم النظام لتفضّي مكان.'
-              : 'تواصل مع مدير الشركة لترقية الباقة، أو أوقف حساب موظف مش بيستخدم النظام.'}
+              ? 'رقِّ الباقة لإضافة مزيد من الموظفين، أو أوقف حساب موظف لا يستخدم النظام لتوفير مقعد.'
+              : 'تواصل مع مدير الشركة لترقية الباقة، أو أوقف حساب موظف لا يستخدم النظام.'}
           </p>
           <div className="flex gap-3">
             {canUpgrade && (

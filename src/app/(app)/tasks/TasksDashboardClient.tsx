@@ -20,6 +20,7 @@ import {
 import type { AppRole } from '@/types/database'
 import { toggleTaskCompletion } from '@/app/actions/tasks'
 import { formatPhoneDisplay } from '@/lib/utils/phone'
+import { APP_LOCALE, APP_TIME_ZONE } from '@/lib/format/locale'
 
 // ─────────────────────────────────────────────────────────────────────────────
 //  Types
@@ -55,7 +56,7 @@ interface TasksDashboardClientProps {
 
 function fmtTime(iso: string): string {
   try {
-    return new Date(iso).toLocaleTimeString('ar-SA', {
+    return new Date(iso).toLocaleTimeString(APP_LOCALE, { timeZone: APP_TIME_ZONE, 
       hour:   '2-digit',
       minute: '2-digit',
     })
@@ -64,7 +65,7 @@ function fmtTime(iso: string): string {
 
 function fmtDate(iso: string): string {
   try {
-    return new Date(iso).toLocaleDateString('ar-SA', {
+    return new Date(iso).toLocaleDateString(APP_LOCALE, { timeZone: APP_TIME_ZONE, 
       weekday: 'long',
       day:     'numeric',
       month:   'long',

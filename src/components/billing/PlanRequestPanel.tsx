@@ -12,6 +12,7 @@ import {
   hasPrice,
   priceFor,
 } from '@/lib/billing/subscription'
+import { APP_LOCALE, APP_TIME_ZONE } from '@/lib/format/locale'
 
 /** Yearly saving vs paying monthly for 12 months (0 when not applicable). */
 function yearlySaving(plan: Plan): number {
@@ -51,8 +52,8 @@ export default function PlanRequestPanel({
         <div className="flex items-start gap-3 rounded-xl border border-amber-500/30 bg-amber-500/10 p-4 text-sm text-amber-700">
           <Clock size={18} className="mt-0.5 shrink-0" />
           <p>
-            عندك طلب اشتراك قيد المراجعة، وهيتفعّل بمجرد تأكيد التحويل. لو محتاج تصحح رقم المرجع، ابعت طلب جديد
-            وهيحل محل القديم.
+            لديك طلب اشتراك قيد المراجعة، وسيُفعَّل فور تأكيد التحويل. لتصحيح رقم المرجع، أرسل طلباً جديداً
+            وسيحلّ محل الطلب السابق.
           </p>
         </div>
       )}
@@ -108,7 +109,7 @@ export default function PlanRequestPanel({
               <ul className="mb-5 space-y-2 text-sm text-zinc-700">
                 <li className="flex items-center gap-2">
                   <Users size={15} className="text-primary-ink" />
-                  حتى {plan.seat_limit.toLocaleString('ar-EG')} موظف
+                  حتى {plan.seat_limit.toLocaleString(APP_LOCALE)} موظف
                 </li>
                 <li className="flex items-center gap-2">
                   <Check size={15} className="text-emerald-700" />
@@ -218,10 +219,10 @@ function RequestModal({
               <CheckCircle2 size={44} className="mx-auto text-emerald-700" />
               <p className="text-base font-semibold text-ink">تم إرسال طلبك</p>
               <p className="text-sm text-muted">
-                هنراجع التحويل ونفعّل الباقة في أقرب وقت. هيوصلك التفعيل تلقائياً من غير ما تعمل أي حاجة.
+                سنراجع التحويل ونفعّل الباقة في أقرب وقت، وسيُفعَّل حسابك تلقائياً دون أي إجراء منك.
               </p>
               <button type="button" onClick={onClose} className="rounded-xl bg-primary-solid px-6 py-2 text-sm font-bold text-white">
-                تمام
+                حسناً
               </button>
             </div>
           ) : (
@@ -254,7 +255,7 @@ function RequestModal({
                 </div>
                 {!hasPrice(price) && (
                   <p className="mt-2 text-xs text-muted">
-                    سعر الباقة دي بيتحدد بالاتفاق. ابعت الطلب وهنتواصل معاك بالتفاصيل قبل أي تحويل.
+                    يُحدَّد سعر هذه الباقة بالاتفاق. أرسل الطلب وسنتواصل معك بالتفاصيل قبل أي تحويل.
                   </p>
                 )}
               </div>
@@ -265,7 +266,7 @@ function RequestModal({
                   <Info size={16} /> تعليمات الدفع
                 </p>
                 <p className="whitespace-pre-line text-sm leading-relaxed text-zinc-700">
-                  {instructions ?? 'هنبعتلك بيانات التحويل على الإيميل أو الموبايل المسجلين بعد إرسال الطلب.'}
+                  {instructions ?? 'سنرسل لك بيانات التحويل على البريد الإلكتروني أو الجوال المسجّلين بعد إرسال الطلب.'}
                 </p>
               </div>
 
@@ -291,7 +292,7 @@ function RequestModal({
                 />
                 {fieldErrors.reference && <p className="mt-1 text-xs text-red-700">{fieldErrors.reference}</p>}
                 {!hasPrice(price) && (
-                  <p className="mt-1 text-xs text-zinc-500">لو لسه ما حولتش، اكتب &quot;لم يتم التحويل بعد&quot;.</p>
+                  <p className="mt-1 text-xs text-zinc-500">إن لم تُحوِّل بعد، اكتب &quot;لم يتم التحويل بعد&quot;.</p>
                 )}
               </div>
 

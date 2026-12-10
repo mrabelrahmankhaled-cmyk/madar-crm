@@ -2,6 +2,7 @@ import { createClient } from '@/lib/supabase/server'
 import Link from 'next/link'
 import { ArrowRight, CheckCircle2, FileText, User } from 'lucide-react'
 import { notFound } from 'next/navigation'
+import { APP_LOCALE, APP_TIME_ZONE } from '@/lib/format/locale'
 
 export const metadata = {
   title: 'تفاصيل الاستيراد',
@@ -73,7 +74,7 @@ export default async function ImportDetailsPage({ params }: { params: { batchId:
         <div className="rounded-xl border border-line bg-surface p-5">
           <div className="mb-2 text-xs font-bold uppercase tracking-widest text-zinc-500">التاريخ والوقت</div>
           <div className="text-sm font-medium text-ink">
-            {new Date(auditLog.created_at).toLocaleString('ar-EG', { dateStyle: 'full', timeStyle: 'short' })}
+            {new Date(auditLog.created_at).toLocaleString(APP_LOCALE, { timeZone: APP_TIME_ZONE, dateStyle: 'full', timeStyle: 'short' })}
           </div>
         </div>
 
@@ -154,7 +155,7 @@ export default async function ImportDetailsPage({ params }: { params: { batchId:
                       </td>
                     ))}
                     <td className="px-5 py-3 text-muted text-xs">
-                      {new Date(lead.created_at).toLocaleString('ar-EG', { dateStyle: 'short', timeStyle: 'short' })}
+                      {new Date(lead.created_at).toLocaleString(APP_LOCALE, { timeZone: APP_TIME_ZONE, day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' })}
                     </td>
                   </tr>
                 ))}

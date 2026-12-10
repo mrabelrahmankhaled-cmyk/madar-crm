@@ -8,6 +8,7 @@ import { formatDate } from '@/lib/billing/subscription'
 import { PLAN_NAMES, endsWithinDays, tenantEndDate, waLink, type TenantRow } from '@/lib/platform/format'
 import ActivatePlanForm from './ActivatePlanForm'
 import { ErrorNote, Modal, StatusBadge, btnDanger, btnGhost, btnPrimary, inputCls } from './ui'
+import { APP_LOCALE, APP_TIME_ZONE } from '@/lib/format/locale'
 
 const STATUS_FILTERS = [
   { id: 'all', label: 'الكل' },
@@ -89,7 +90,7 @@ export default function TenantsDirectory({
       </div>
 
       <p className="text-xs text-zinc-500">
-        {filtered.length.toLocaleString('ar-EG')} من {tenants.length.toLocaleString('ar-EG')} شركة
+        {filtered.length.toLocaleString(APP_LOCALE)} من {tenants.length.toLocaleString(APP_LOCALE)} شركة
       </p>
 
       {/* Table */}
@@ -100,14 +101,14 @@ export default function TenantsDirectory({
               <th className="px-4 py-3 text-start font-medium">الشركة</th>
               <th className="px-4 py-3 text-start font-medium">التواصل</th>
               <th className="px-4 py-3 text-start font-medium">الباقة والحالة</th>
-              <th className="px-4 py-3 text-start font-medium">الموظفين</th>
+              <th className="px-4 py-3 text-start font-medium">الموظفون</th>
               <th className="px-4 py-3 text-start font-medium">الانتهاء</th>
               <th className="px-4 py-3" />
             </tr>
           </thead>
           <tbody className="divide-y divide-line text-ink">
             {filtered.map((t) => {
-              const wa = waLink(t.contact_phone, `أهلاً ${t.contact_name ?? ''}، بخصوص حساب ${t.name}`)
+              const wa = waLink(t.contact_phone, `مرحباً ${t.contact_name ?? ''}، بخصوص حساب ${t.name}`)
               const end = tenantEndDate(t)
               const soon = endsWithinDays(t, 3)
               const atLimit = t.seats_used >= t.seat_limit
@@ -116,7 +117,7 @@ export default function TenantsDirectory({
                   <td className="px-4 py-3">
                     <p className="font-semibold text-ink">{t.name}</p>
                     <p className="text-xs text-zinc-500">
-                      {Number(t.leads_count).toLocaleString('ar-EG')} عميل محتمل
+                      {Number(t.leads_count).toLocaleString(APP_LOCALE)} عميل محتمل
                       {t.pending_payments > 0 && <span className="mr-2 text-primary-ink">· طلب دفع معلق</span>}
                     </p>
                   </td>
@@ -162,7 +163,7 @@ export default function TenantsDirectory({
             })}
             {filtered.length === 0 && (
               <tr>
-                <td colSpan={6} className="px-4 py-10 text-center text-zinc-500">مفيش شركات مطابقة.</td>
+                <td colSpan={6} className="px-4 py-10 text-center text-zinc-500">لا توجد شركات مطابقة.</td>
               </tr>
             )}
           </tbody>
@@ -197,7 +198,7 @@ function ManageTenantDialog({ tenant, onClose }: { tenant: TenantRow; onClose: (
       if (res.success) {
         setMessage(ok)
         router.refresh()
-      } else setError(res.error ?? 'تعذر التنفيذ.')
+      } else setError(res.error ?? 'تعذّر التنفيذ.')
     })
   }
 
@@ -239,8 +240,8 @@ function ManageTenantDialog({ tenant, onClose }: { tenant: TenantRow; onClose: (
         {section === 'plan' && (
           <>
             <p className="text-sm text-muted">
-              تفعيل أو تغيير الباقة مع تسجيل الدفعة. الحساب بيتفتح فوراً لو كان مقفول.
-              {tenant.pending_payments > 0 && ' عند الشركة طلب معلق، والأفضل تأكيده من صفحة الطلبات.'}
+              تفعيل الباقة أو تغييرها مع تسجيل الدفعة. يُفتح الحساب فوراً إن كان مغلقاً.
+              {tenant.pending_payments > 0 && ' لدى الشركة طلب معلّق، ويُفضَّل تأكيده من صفحة الطلبات.'}
             </p>
             <ActivatePlanForm
               tenantId={tenant.id}
@@ -253,13 +254,13 @@ function ManageTenantDialog({ tenant, onClose }: { tenant: TenantRow; onClose: (
         {section === 'trial' && (
           <div className="space-y-3">
             <p className="text-sm text-muted">
-              التمديد بيحسب من تاريخ انتهاء التجربة الحالي، أو من النهارده لو كانت خلصت. الحساب بيرجع لحالة &quot;تجربة&quot;.
+              يُحتسب التمديد من تاريخ انتهاء التجربة الحالي، أو من اليوم إن كانت قد انتهت، ويعود الحساب إلى حالة &quot;تجربة&quot;.
             </p>
             <div className="flex flex-wrap gap-2">
               {[7, 14].map((d) => (
                 <button key={d} type="button" disabled={isPending} className={btnPrimary}
-                  onClick={() => run(() => extendTrial(tenant.id, d), `تم تمديد التجربة ${d} يوم.`)}>
-                  +{d} يوم
+                  onClick={() => run(() => extendTrial(tenant.id, d), `تم تمديد التجربة ${d} يوماً.`)}>
+                  +{d} يوماً
                 </button>
               ))}
               <div className="flex items-center gap-2">
@@ -268,8 +269,8 @@ function ManageTenantDialog({ tenant, onClose }: { tenant: TenantRow; onClose: (
                 <button type="button" disabled={isPending} className={btnGhost}
                   onClick={() => {
                     const n = Number(customDays)
-                    if (!Number.isInteger(n) || n < 1 || n > 90) { setError('اكتب عدد أيام من 1 لـ 90.'); return }
-                    run(() => extendTrial(tenant.id, n), `تم تمديد التجربة ${n} يوم.`)
+                    if (!Number.isInteger(n) || n < 1 || n > 90) { setError('أدخل عدد أيام بين 1 و90.'); return }
+                    run(() => extendTrial(tenant.id, n), `تم تمديد التجربة ${n} يوماً.`)
                   }}>
                   تمديد مخصص
                 </button>
@@ -281,7 +282,7 @@ function ManageTenantDialog({ tenant, onClose }: { tenant: TenantRow; onClose: (
         {section === 'seats' && (
           <div className="space-y-3">
             <p className="text-sm text-muted">
-              حد الباقة الحالي يتحدد من الباقة. الحد الاستثنائي بيتخطاه لحد ما ترجّعه للافتراضي.
+              يُحدَّد حد الموظفين من الباقة، ويتجاوزه الحد الاستثنائي إلى أن تعيده إلى الافتراضي.
               {tenant.seat_limit_override != null && ` (الحد الاستثنائي الحالي: ${tenant.seat_limit_override})`}
             </p>
             <div className="flex flex-wrap items-center gap-2">
@@ -290,19 +291,19 @@ function ManageTenantDialog({ tenant, onClose }: { tenant: TenantRow; onClose: (
               <button type="button" disabled={isPending} className={btnPrimary}
                 onClick={() => {
                   const n = Number(seats)
-                  if (!Number.isInteger(n) || n < 1 || n > 10000) { setError('اكتب رقم من 1 لـ 10000.'); return }
-                  run(() => setSeatOverride(tenant.id, n), `الحد الاستثنائي بقى ${n} موظف.`)
+                  if (!Number.isInteger(n) || n < 1 || n > 10000) { setError('أدخل رقماً بين 1 و10000.'); return }
+                  run(() => setSeatOverride(tenant.id, n), `أصبح الحد الاستثنائي ${n} موظف.`)
                 }}>
                 حفظ الحد الاستثنائي
               </button>
               <button type="button" disabled={isPending || tenant.seat_limit_override == null} className={btnGhost}
-                onClick={() => run(() => setSeatOverride(tenant.id, null), 'رجع لحد الباقة الافتراضي.')}>
+                onClick={() => run(() => setSeatOverride(tenant.id, null), 'تمت العودة إلى حد الباقة الافتراضي.')}>
                 إرجاع للافتراضي
               </button>
             </div>
             {tenant.seats_used > 0 && seats !== '' && Number(seats) < tenant.seats_used && (
               <p className="text-xs text-amber-700">
-                الحد أقل من عدد الموظفين النشطين حالياً ({tenant.seats_used}). محدش هيتقفل، بس مش هيقدروا يضيفوا موظفين جداد.
+                الحد أقل من عدد الموظفين النشطين حالياً ({tenant.seats_used}). لن يُغلق أي حساب، لكن لن تتمكن الشركة من إضافة موظفين جدد.
               </p>
             )}
           </div>
@@ -313,17 +314,17 @@ function ManageTenantDialog({ tenant, onClose }: { tenant: TenantRow; onClose: (
             {tenant.status === 'suspended' || tenant.status === 'cancelled' ? (
               <>
                 <p className="text-sm text-muted">
-                  إعادة التفعيل بتفتح الحساب بحالة &quot;نشط&quot;. لو الشركة لسه في التجربة، استخدم تمديد التجربة بدلها.
+                  تفتح إعادة التفعيل الحساب بحالة &quot;نشط&quot;. إن كانت الشركة ما زالت في التجربة، فاستخدم تمديد التجربة بدلاً من ذلك.
                 </p>
                 <button type="button" disabled={isPending} className={btnPrimary}
-                  onClick={() => run(() => setTenantStatus(tenant.id, 'active', 'reactivated from panel'), 'تمت إعادة تفعيل الحساب.')}>
+                  onClick={() => run(() => setTenantStatus(tenant.id, 'active', 'إعادة تفعيل من لوحة المنصة'), 'تمت إعادة تفعيل الحساب.')}>
                   إعادة تفعيل الحساب
                 </button>
               </>
             ) : !confirmSuspend ? (
               <>
                 <p className="text-sm text-muted">
-                  الإيقاف بيقفل الحساب على كل موظفي الشركة فوراً، والبيانات بتفضل محفوظة. تقدر تعيد التفعيل في أي وقت.
+                  يُغلق الإيقاف الحساب على جميع موظفي الشركة فوراً، مع بقاء البيانات محفوظة. يمكنك إعادة التفعيل في أي وقت.
                 </p>
                 <div className="flex flex-wrap gap-2">
                   <button type="button" className={btnDanger} onClick={() => setConfirmSuspend(true)}>
@@ -331,7 +332,7 @@ function ManageTenantDialog({ tenant, onClose }: { tenant: TenantRow; onClose: (
                   </button>
                   {tenant.status === 'active' && (
                     <button type="button" disabled={isPending} className={btnGhost}
-                      onClick={() => run(() => setTenantStatus(tenant.id, 'past_due', 'marked past due'), 'الحساب بقى متأخر السداد (لسه شغال).')}>
+                      onClick={() => run(() => setTenantStatus(tenant.id, 'past_due', 'تحديد كمتأخر السداد'), 'أصبح الحساب متأخر السداد (ولا يزال يعمل).')}>
                       تحديد كمتأخر السداد
                     </button>
                   )}
@@ -340,10 +341,10 @@ function ManageTenantDialog({ tenant, onClose }: { tenant: TenantRow; onClose: (
             ) : (
               <div className="space-y-3 rounded-xl border border-red-500/40 bg-red-500/10 p-4" role="alertdialog">
                 <p className="text-sm font-semibold text-red-700">
-                  متأكد إنك عايز توقف حساب «{tenant.name}»؟ كل الموظفين ({tenant.seats_used}) هيتقفل عليهم دلوقتي.
+                  هل تريد بالتأكيد إيقاف حساب «{tenant.name}»؟ سيُغلق الحساب على جميع الموظفين ({tenant.seats_used}) فوراً.
                 </p>
                 <input value={suspendReason} onChange={(e) => setSuspendReason(e.target.value)} className={inputCls}
-                  placeholder="السبب (اختياري، بيتسجل في سجل النشاط)" maxLength={500} />
+                  placeholder="السبب (اختياري، يُسجَّل في سجل النشاط)" maxLength={500} />
                 <div className="flex gap-2">
                   <button type="button" disabled={isPending} className={btnDanger}
                     onClick={() => run(async () => {

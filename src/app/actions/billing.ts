@@ -11,7 +11,7 @@ const requestSchema = z.object({
   reference: z
     .string()
     .trim()
-    .min(3, 'اكتب رقم مرجع التحويل (3 أحرف على الأقل).')
+    .min(3, 'أدخل رقم مرجع التحويل (3 أحرف على الأقل).')
     .max(200, 'رقم المرجع طويل جداً.'),
   notes: z.string().trim().max(500, 'الملاحظات طويلة جداً (500 حرف كحد أقصى).').optional(),
 })
@@ -35,7 +35,7 @@ export async function requestPlanChange(raw: PlanRequestInput): Promise<PlanRequ
       const key = String(issue.path[0] ?? '')
       if (key && !fieldErrors[key]) fieldErrors[key] = issue.message
     }
-    return { success: false, error: 'راجع البيانات المطلوبة.', fieldErrors }
+    return { success: false, error: 'يرجى مراجعة البيانات المطلوبة.', fieldErrors }
   }
 
   const supabase = createClient() as any
@@ -59,7 +59,7 @@ export async function requestPlanChange(raw: PlanRequestInput): Promise<PlanRequ
     if (/unknown plan/i.test(error.message)) {
       return { success: false, error: 'الباقة غير متاحة حالياً.' }
     }
-    return { success: false, error: 'تعذر إرسال الطلب. حاول مرة أخرى.' }
+    return { success: false, error: 'تعذّر إرسال الطلب. حاول مرة أخرى.' }
   }
 
   revalidatePath('/billing')

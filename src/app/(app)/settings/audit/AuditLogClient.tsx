@@ -3,6 +3,7 @@
 import { useState } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
 import { Activity, Search, Filter, Eye, X, ChevronRight, ChevronLeft, ArrowLeft, ChevronDown, Check } from 'lucide-react'
+import { APP_LOCALE, APP_TIME_ZONE } from '@/lib/format/locale'
 
 type AuditLog = {
   id: string
@@ -438,7 +439,7 @@ export default function AuditLogClient({ initialLogs, totalCount, currentPage, l
                     <span>الاسم: <span className="text-ink font-semibold font-sans">{getRecordName(selectedLog)}</span></span>
                   )}
                   <span>المعرف: {selectedLog.record_id}</span>
-                  <span>التاريخ: {new Date(selectedLog.created_at).toLocaleString()}</span>
+                  <span>التاريخ: {new Date(selectedLog.created_at).toLocaleString(APP_LOCALE, { timeZone: APP_TIME_ZONE, day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' })}</span>
                 </div>
               </div>
               <button onClick={() => setSelectedLog(null)} className="rounded-xl p-2 text-muted hover:bg-zinc-50 hover:text-ink transition">

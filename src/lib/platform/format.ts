@@ -1,3 +1,4 @@
+import { calendarDaysUntil } from '@/lib/format/locale'
 /** Helpers shared by the /super-admin UI (client-safe). */
 
 /**
@@ -80,6 +81,6 @@ export function tenantEndDate(t: Pick<TenantRow, 'status' | 'trial_ends_at' | 'c
 export function endsWithinDays(t: Pick<TenantRow, 'status' | 'trial_ends_at' | 'current_period_end'>, days: number): boolean {
   const end = tenantEndDate(t)
   if (!end) return false
-  const ms = new Date(end).getTime() - Date.now()
-  return ms >= 0 && ms <= days * 86_400_000
+  if (new Date(end).getTime() < Date.now()) return false
+  return calendarDaysUntil(end) <= days
 }

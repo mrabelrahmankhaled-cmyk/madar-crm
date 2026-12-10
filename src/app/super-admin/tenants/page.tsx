@@ -16,7 +16,7 @@ export default async function SuperAdminTenants({
     <div className="space-y-4">
       <h1 className="text-xl font-extrabold text-ink">الشركات</h1>
       {error && (
-        <p className="rounded-xl border border-red-500/30 bg-red-500/10 p-3 text-sm text-red-700">تعذر تحميل الشركات.</p>
+        <p className="rounded-xl border border-red-500/30 bg-red-500/10 p-3 text-sm text-red-700">تعذّر تحميل الشركات.</p>
       )}
       <TenantsDirectory
         tenants={(data as TenantRow[]) ?? []}

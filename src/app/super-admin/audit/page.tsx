@@ -1,6 +1,7 @@
 import { requirePlatformAdmin } from '@/lib/platform/server'
 import { ACTION_LABELS, PLAN_NAMES } from '@/lib/platform/format'
 import { formatMoney } from '@/lib/billing/subscription'
+import { APP_LOCALE, APP_TIME_ZONE } from '@/lib/format/locale'
 
 export const metadata = { title: 'سجل النشاط — لوحة المنصة' }
 
@@ -25,11 +26,11 @@ function describe(row: AuditRow): string {
     case 'reject_payment':
       return `السبب: ${d.reason ?? '—'}`
     case 'extend_trial':
-      return `+${d.days} يوم → ${d.to ? new Date(d.to).toLocaleDateString('ar-EG') : '—'}`
+      return `+${d.days} يوماً ← ${d.to ? new Date(d.to).toLocaleDateString(APP_LOCALE, { timeZone: APP_TIME_ZONE, day: 'numeric', month: 'short', year: 'numeric' }) : '—'}`
     case 'set_status':
       return `${STATUS_AR[d.from] ?? d.from} ← ${STATUS_AR[d.to] ?? d.to}${d.reason ? ` · ${d.reason}` : ''}`
     case 'set_seat_override':
-      return d.override == null ? 'رجوع لحد الباقة' : `حد استثنائي: ${d.override} موظف (كان ${d.from})`
+      return d.override == null ? 'العودة إلى حد الباقة' : `حد استثنائي: ${d.override} موظف (كان ${d.from})`
     default:
       return JSON.stringify(d)
   }
@@ -46,9 +47,9 @@ export default async function SuperAdminAudit() {
         <h1 className="text-xl font-extrabold text-ink">سجل النشاط</h1>
         <p className="text-sm text-muted">آخر 200 عملية على حسابات الشركات (للقراءة فقط).</p>
       </div>
-      {error && <p className="rounded-xl border border-red-500/30 bg-red-500/10 p-3 text-sm text-red-700">تعذر تحميل السجل.</p>}
+      {error && <p className="rounded-xl border border-red-500/30 bg-red-500/10 p-3 text-sm text-red-700">تعذّر تحميل السجل.</p>}
       {rows.length === 0 ? (
-        <p className="rounded-2xl border border-dashed border-line p-8 text-center text-muted">لسه مفيش عمليات.</p>
+        <p className="rounded-2xl border border-dashed border-line p-8 text-center text-muted">لا توجد عمليات بعد.</p>
       ) : (
         <div className="overflow-x-auto rounded-2xl border border-line">
           <table className="w-full text-sm">
@@ -65,7 +66,7 @@ export default async function SuperAdminAudit() {
               {rows.map((r) => (
                 <tr key={r.id}>
                   <td className="whitespace-nowrap px-4 py-3 text-xs text-muted" dir="ltr">
-                    {new Date(r.created_at).toLocaleString('ar-EG', { dateStyle: 'medium', timeStyle: 'short' })}
+                    {new Date(r.created_at).toLocaleString(APP_LOCALE, { timeZone: APP_TIME_ZONE, day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' })}
                   </td>
                   <td className="px-4 py-3">{r.tenant_name ?? '—'}</td>
                   <td className="px-4 py-3 font-semibold">{ACTION_LABELS[r.action] ?? r.action}</td>

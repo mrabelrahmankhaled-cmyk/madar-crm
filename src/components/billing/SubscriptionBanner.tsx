@@ -1,6 +1,6 @@
 import Link from 'next/link'
 import { AlertTriangle, Clock } from 'lucide-react'
-import { daysLabel, type MySubscription } from '@/lib/billing/subscription'
+import { daysLabel, daysRemaining, type MySubscription } from '@/lib/billing/subscription'
 
 /** Days before trial end at which the admin starts seeing the banner. */
 export const TRIAL_WARNING_DAYS = 5
@@ -14,18 +14,18 @@ export const TRIAL_WARNING_DAYS = 5
 export default function SubscriptionBanner({ sub }: { sub: MySubscription | null }) {
   if (!sub || !sub.is_tenant_admin) return null
 
-  const days = sub.days_left ?? 0
+  const days = daysRemaining(sub) ?? 0
   let message: string | null = null
   let tone: 'warn' | 'danger' = 'warn'
 
-  if (sub.status === 'trial' && sub.days_left !== null && days <= TRIAL_WARNING_DAYS) {
+  if (sub.status === 'trial' && daysRemaining(sub) !== null && days <= TRIAL_WARNING_DAYS) {
     message =
       days <= 0
-        ? 'الفترة التجريبية بتنتهي النهارده.'
-        : `فاضل ${daysLabel(days)} على انتهاء الفترة التجريبية.`
+        ? 'تنتهي الفترة التجريبية اليوم.'
+        : `متبقٍ ${daysLabel(days)} على انتهاء الفترة التجريبية.`
     tone = days <= 2 ? 'danger' : 'warn'
   } else if (sub.status === 'past_due') {
-    message = 'انتهت فترة الاشتراك المدفوعة. جدّد عشان الحساب ما يتوقفش.'
+    message = 'انتهت فترة الاشتراك المدفوعة. جدّد الاشتراك لتجنّب إيقاف الحساب.'
     tone = 'danger'
   }
 

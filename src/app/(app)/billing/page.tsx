@@ -12,7 +12,9 @@ import {
   formatPrice,
   paymentInstructions,
   daysLabel,
+  daysRemaining,
 } from '@/lib/billing/subscription'
+import { APP_LOCALE, APP_TIME_ZONE } from '@/lib/format/locale'
 
 export const metadata = { title: 'الاشتراك والفوترة' }
 export const dynamic = 'force-dynamic'
@@ -38,7 +40,7 @@ export default async function BillingPage() {
       <div className="mx-auto max-w-xl p-8 text-center" dir="rtl">
         <CreditCard size={32} className="mx-auto mb-3 text-zinc-500" />
         <h1 className="mb-2 text-xl font-bold text-ink">الاشتراك والفوترة</h1>
-        <p className="text-muted">الصفحة دي متاحة لمدير الشركة بس.</p>
+        <p className="text-muted">هذه الصفحة متاحة لمدير الشركة فقط.</p>
       </div>
     )
   }
@@ -81,9 +83,9 @@ export default async function BillingPage() {
         </div>
 
         <div className="rounded-2xl border border-line bg-surface p-5">
-          <p className="mb-2 flex items-center gap-2 text-sm text-muted"><Users size={16} /> المستخدمين</p>
+          <p className="mb-2 flex items-center gap-2 text-sm text-muted"><Users size={16} /> المستخدمون</p>
           <p className="text-xl font-bold text-ink">
-            {sub.seats_used.toLocaleString('ar-EG')} / {sub.seat_limit.toLocaleString('ar-EG')} موظف
+            {sub.seats_used.toLocaleString(APP_LOCALE)} / {sub.seat_limit.toLocaleString(APP_LOCALE)} موظف
           </p>
           <div className="mt-3 h-2 overflow-hidden rounded-full bg-zinc-100">
             <div
@@ -91,13 +93,13 @@ export default async function BillingPage() {
               style={{ width: `${seatPct}%` }}
             />
           </div>
-          {atLimit && <p className="mt-2 text-xs text-red-700">وصلت للحد الأقصى. رقّي الباقة لإضافة موظفين.</p>}
+          {atLimit && <p className="mt-2 text-xs text-red-700">بلغت الحد الأقصى. رقِّ الباقة لإضافة موظفين.</p>}
         </div>
 
         <div className="rounded-2xl border border-line bg-surface p-5">
           <p className="mb-2 flex items-center gap-2 text-sm text-muted"><CalendarClock size={16} /> المدة</p>
           <p className="text-xl font-bold text-ink">
-            {sub.days_left !== null ? `متبقي ${daysLabel(sub.days_left)}` : '—'}
+            {daysRemaining(sub) !== null ? `متبقٍ ${daysLabel(daysRemaining(sub)!)}` : '—'}
           </p>
           {endLabel && <p className="mt-2 text-xs text-muted">{endLabel}</p>}
         </div>
@@ -157,7 +159,7 @@ export default async function BillingPage() {
           </div>
         ) : (
           <p className="rounded-2xl border border-dashed border-line p-6 text-center text-sm text-zinc-500">
-            لسه مفيش طلبات أو مدفوعات.
+            لا توجد طلبات أو مدفوعات بعد.
           </p>
         )}
       </section>

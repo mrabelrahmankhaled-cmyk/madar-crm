@@ -5,6 +5,7 @@ import Link from 'next/link'
 import { ArrowLeftRight, ChevronRight, Clock, User2, TrendingUp, Search } from 'lucide-react'
 import { formatDistanceToNow } from 'date-fns'
 import { ar } from 'date-fns/locale'
+import { APP_LOCALE, APP_TIME_ZONE } from '@/lib/format/locale'
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Types
@@ -77,7 +78,7 @@ export default function StatusUpdatesClient({ updates }: StatusUpdatesClientProp
               <div>
                 <h1 className="text-xl sm:text-2xl font-bold text-ink">تحديثات الحالات اليوم</h1>
                 <p className="text-xs sm:text-sm text-muted">
-                  {new Date().toLocaleDateString('ar-EG', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' })}
+                  {new Date().toLocaleDateString(APP_LOCALE, { timeZone: APP_TIME_ZONE, weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' })}
                   {' — '}
                   <span className="text-ink font-semibold">{updates.length}</span> تحديث
                 </p>

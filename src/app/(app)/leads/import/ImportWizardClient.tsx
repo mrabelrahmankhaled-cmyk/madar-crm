@@ -543,7 +543,7 @@ export default function ImportWizardClient({ systemFields }: ImportWizardClientP
                   <p className="mt-0.5 text-sm text-muted">
                     <FileText size={13} className="me-1 inline" />
                     <span className="text-primary-ink">{fileName}</span>
-                    {' '}&mdash; {csvRows.length.toLocaleString()} صف، {csvHeaders.length} عمود في الملف.
+                    {' '}&mdash; {csvRows.length.toLocaleString('en-US')} صف، {csvHeaders.length} عمود في الملف.
                   </p>
                 </div>
               </div>
@@ -694,13 +694,13 @@ export default function ImportWizardClient({ systemFields }: ImportWizardClientP
                 {[
                   {
                     label: 'صفوف صالحة',
-                    value: validMappedRows.length.toLocaleString(),
+                    value: validMappedRows.length.toLocaleString('en-US'),
                     icon:  <CheckCircle2 size={16} className="text-emerald-700" />,
                     color: 'from-emerald-500/10',
                   },
                   {
                     label: 'تم التخطي (الهاتف مفقود)',
-                    value: invalidMappedRows.toLocaleString(),
+                    value: invalidMappedRows.toLocaleString('en-US'),
                     icon:  <X size={16} className="text-red-700" />,
                     color: 'from-red-500/10',
                   },
@@ -816,7 +816,7 @@ export default function ImportWizardClient({ systemFields }: ImportWizardClientP
                   ) : (
                     <>
                       <TrendingUp size={15} />
-                      استيراد {validMappedRows.length.toLocaleString()} عميل
+                      استيراد {validMappedRows.length.toLocaleString('en-US')} عميل
                     </>
                   )}
                 </button>
@@ -864,7 +864,7 @@ export default function ImportWizardClient({ systemFields }: ImportWizardClientP
                     key={s.label}
                     className="rounded-xl border border-line bg-zinc-100 px-4 py-4"
                   >
-                    <p className={`text-3xl font-bold ${s.color}`}>{s.value.toLocaleString()}</p>
+                    <p className={`text-3xl font-bold ${s.color}`}>{s.value.toLocaleString('en-US')}</p>
                     <p className="mt-1 text-xs text-zinc-500">{s.label}</p>
                   </div>
                 ))}
