@@ -1,0 +1,15 @@
+# Auth state & session files — NEVER commit these
+sessions/
+
+# Build output
+dist/
+
+# Dependencies
+node_modules/
+
+# Baileys log files
+baileys_store_*.json
+*.log
+
+# Real env (template is committed as .env.example)
+.env

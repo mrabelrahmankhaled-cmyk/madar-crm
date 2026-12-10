@@ -1,0 +1,216 @@
+# Deployment checklist — new Supabase + new Vercel
+
+> This SaaS **must not** share anything with the client's (Invest) project:
+> new Supabase project, new Vercel project, new keys. Never paste client keys here.
+
+Do the steps in order. Each step has a **✅ Check** — don't move on until it passes.
+
+---
+
+## 0. Before you start
+
+- [ ] Code is in its **own** GitHub repo (not the `invest-crm` repo).
+- [ ] `.env.local` is **not** committed (`git ls-files | grep .env` shows only `.env.example`).
+- [ ] Local checks pass (optional but recommended):
+  `npm ci && npm run build`
+
+---
+
+## 1. Create the Supabase project
+
+1. Supabase dashboard → **New project** (pick the region closest to your customers, e.g. Frankfurt `eu-central-1` for Egypt/Gulf).
+2. Save the **database password** in your password manager.
+3. Copy from **Project Settings → API Keys** (or **Data API**):
+   - Project URL → `NEXT_PUBLIC_SUPABASE_URL`
+   - `anon` / publishable key → `NEXT_PUBLIC_SUPABASE_ANON_KEY`
+   - `service_role` / secret key → `SUPABASE_SERVICE_ROLE_KEY` (**server only, never `NEXT_PUBLIC_`**)
+4. Copy the **Project ref** (the `xxxx` in `https://xxxx.supabase.co`).
+
+---
+
+## 2. Push all migrations (50 files)
+
+From the project folder (`D:\new_crm`), with the Supabase CLI installed (`npm i -g supabase` or `npx supabase`):
+
+```bash
+npx supabase login
+npx supabase link --project-ref <PROJECT_REF>      # asks for the DB password
+npx supabase db push --dry-run                     # lists the 50 migrations it will apply
+npx supabase db push                               # applies them in order
+npx supabase migration list                        # Local and Remote columns must match
+```
+
+- Migrations are named `20260101000001_…` → `20260103000004_mrr_by_currency.sql` and are applied in that order.
+- If a migration fails, **stop** and send me the exact error. Don't edit the DB by hand.
+- Don't use the SQL editor to paste migrations one by one — `db push` records which ones ran.
+
+**✅ Check** — run in **SQL Editor**:
+
+```sql
+-- 1) template tenant exists, nothing else yet
+select id, name, status, is_template from public.tenants;
+--   → 1 row: 00000000-0000-0000-0000-000000000000, is_template = true
+
+-- 2) plans seeded
+select id, seat_limit, price_monthly, price_yearly, currency, is_public from public.plans order by sort_order;
+--   → trial, starter, growth, business, internal (prices NULL until step 6)
+
+-- 3) key functions exist
+select proname from pg_proc
+where pronamespace = 'public'::regnamespace
+  and proname in ('current_tenant_id','provision_tenant','handle_new_user','tenant_guard',
+                  'request_plan_change','get_my_subscription','admin_activate_plan',
+                  'admin_platform_kpis','admin_list_tenants','admin_list_payments','admin_list_audit_log')
+order by 1;
+--   → 11 rows
+
+-- 4) signup trigger is attached
+select tgname from pg_trigger where tgrelid = 'auth.users'::regclass and not tgisinternal;
+--   → includes on_auth_user_created
+
+-- 5) RLS is on for every tenant table
+select relname from pg_class c join pg_namespace n on n.oid = c.relnamespace
+where n.nspname = 'public' and c.relkind = 'r' and not c.relrowsecurity;
+--   → 0 rows (or only tables with no tenant data)
+```
+
+---
+
+## 3. Supabase Auth settings
+
+**Authentication → URL Configuration**
+- [ ] **Site URL** = your production URL, e.g. `https://app.yourdomain.com` (no trailing slash)
+- [ ] **Redirect URLs** — add:
+  - `https://app.yourdomain.com/auth/callback`
+  - `https://<your-vercel-project>.vercel.app/auth/callback` (until the custom domain is live)
+  - optional for local dev: `http://localhost:3000/auth/callback`
+
+**Authentication → Sign In / Providers**
+- [ ] **Allow new users to sign up** = **ON** (this is how companies self-register via `/signup`).
+  Safe: the DB ignores any role/tenant sent by the browser; every signup gets its own new tenant on a trial, as ADMIN of that tenant only.
+- [ ] **Email** provider enabled.
+- [ ] **Confirm email** = **ON** (recommended). The app handles both cases:
+  - ON → after `/signup` the user sees "check your email", the link goes to `/auth/callback` and logs them in.
+  - OFF → the user goes straight into the app.
+- [ ] Anonymous sign-ins = OFF.
+
+**Authentication → SMTP** (strongly recommended before real customers)
+- [ ] Configure **Custom SMTP** (Resend, Postmark, SES, Brevo…). Supabase's built-in mailer is heavily rate-limited and meant for testing only — real signups will stop receiving confirmation emails without it.
+- [ ] Optional: edit **Email Templates → Confirm signup** text in Arabic. Keep the `{{ .ConfirmationURL }}` link.
+
+---
+
+## 4. Create the Vercel project
+
+1. Vercel → **Add New → Project** → import the **new** repo. Framework: Next.js (auto).
+2. **Settings → Environment Variables** (Production + Preview):
+
+### Required
+
+| Variable | Value | Notes |
+|---|---|---|
+| `NEXT_PUBLIC_SUPABASE_URL` | `https://<ref>.supabase.co` | new project |
+| `NEXT_PUBLIC_SUPABASE_ANON_KEY` | anon / publishable key | |
+| `SUPABASE_SERVICE_ROLE_KEY` | service_role / secret key | **server only** |
+| `NEXT_PUBLIC_SITE_URL` | `https://app.yourdomain.com` | used in confirmation emails; must match Supabase Site URL |
+| `NEXT_PUBLIC_PAYMENT_INSTRUCTIONS` | e.g. `إنستاباي: name@instapay\nأو تحويل بنكي: ...` | shown before the reference field. `\n` = new line |
+
+### Optional
+
+| Variable | Default / effect |
+|---|---|
+| `NEXT_PUBLIC_BRAND_NAME` | `مدار` (default if empty) — product name in the logo, sidebar, browser title, PWA name |
+| `NEXT_PUBLIC_BRAND_TAGLINE` | default `نظام إدارة العملاء والمبيعات لفرق المبيعات العربية` — page description |
+| `NEXT_PUBLIC_SALES_CONTACT_URL` | e.g. `https://wa.me/2010xxxxxxx` — "تواصل معنا" link for plans without a price |
+| `GROQ_API_KEY` | AI assistant (`/api/chat`) disabled without it |
+| `WA_VERIFY_TOKEN` | WhatsApp Cloud API webhook verification (only when you connect Meta) |
+| `META_APP_SECRET` | WhatsApp webhook signature check — **required** once Meta is connected (webhook refuses unsigned requests) |
+| `NEXT_PUBLIC_WA_SERVICE_URL` | URL of the separate `whatsapp-service` (QR sessions) if you deploy it |
+
+> `NEXT_PUBLIC_*` values are baked in at build time → after changing any of them, **Redeploy**.
+>
+> Recommended: set `NEXT_PUBLIC_BRAND_NAME=مدار` explicitly so the name is visible in Vercel settings. Leaving it empty also gives "مدار".
+> Fonts are self-hosted (IBM Plex Sans Arabic via `@fontsource`), so the build needs no access to Google Fonts.
+
+3. **Deploy**. Then add your custom domain under **Settings → Domains** and update `NEXT_PUBLIC_SITE_URL` + Supabase Site URL/Redirect URLs if the domain changed → Redeploy.
+
+**✅ Check**: `https://<site>/login` opens with the "مدار" logo and the browser tab shows "مدار" with the green orbit icon; `https://<site>/super-admin` while signed out redirects to `/login`.
+
+---
+
+## 5. First Super Admin (once)
+
+1. Open `https://<site>/signup` and register **your own** company/account (e.g. "مدار — الإدارة"). Confirm the email.
+2. SQL Editor:
+
+```sql
+insert into public.platform_admins (user_id, note)
+select id, 'owner' from auth.users where email = 'you@example.com'
+on conflict (user_id) do nothing;
+
+-- check
+select pa.user_id, u.email, pa.note from public.platform_admins pa join auth.users u on u.id = pa.user_id;
+```
+
+3. Sign out and in again → you land on `/super-admin`.
+
+> Your own tenant from step 1 is a normal trial tenant. Optionally move it to the hidden `internal` plan from `/super-admin → الشركات → إدارة` so it never locks.
+
+---
+
+## 6. Plan prices (USD)
+
+Run `supabase/sql/set_plan_prices_usd.sql` in the SQL Editor (safe to re-run):
+
+```sql
+update public.plans set currency = 'USD', price_monthly =  39, price_yearly =  390 where id = 'starter';
+update public.plans set currency = 'USD', price_monthly =  79, price_yearly =  790 where id = 'growth';
+update public.plans set currency = 'USD', price_monthly = 149, price_yearly = 1490 where id = 'business';
+update public.plans set currency = 'USD' where id in ('trial', 'internal');
+
+select id, name_en, seat_limit, price_monthly, price_yearly, currency, is_public
+from public.plans order by sort_order;
+```
+
+Expected: Starter 5 seats $39/$390 · Growth 15 seats $79/$790 · Business 35 seats $149/$1490. Yearly shows "وفّر $78 / $158 / $298".
+
+**Egyptian customers paying by InstaPay in EGP:** the price list stays in USD. When you activate their payment in `/super-admin`, write the amount actually received and choose **عملة الدفع = جنيه مصري**. MRR then shows USD and EGP on separate lines — they are never added together.
+
+---
+
+## 7. Live end-to-end test (≈10 minutes)
+
+Use a **second** email that is not a Super Admin (an incognito window helps).
+
+| # | Action | Expected |
+|---|---|---|
+| 1 | `/signup` → company "Test Co", name, email, phone, password | "check your email" (or straight into the app if Confirm email is OFF) |
+| 2 | Click the confirmation link | lands in the app logged in; trial banner appears only when ≤5 days left |
+| 3 | `/settings/team` | seat badge `1 / 5` |
+| 4 | **Force the lock** (SQL, as you): `update public.tenants set trial_ends_at = now() - interval '1 minute' where name = 'Test Co';` then refresh as Test Co | every page → `/locked`, admin view with plans in **$** ($39 / $79 / $149), logout button works, no redirect loop |
+| 5 | On `/locked`: choose **Growth → monthly**, read the payment instructions, enter reference `TEST-001`, send | "request received" message; `/locked` shows the request is pending |
+| 6 | As Super Admin: `/super-admin` | pending count = 1; the request shows Test Co, Growth · monthly, **$79**, reference, phone with WhatsApp button |
+| 7 | Click **تفعيل** → amount `79`, currency **USD** → confirm | request disappears; Test Co shows **active** in الشركات |
+| 8 | As Test Co: refresh | app opens (no `/locked`); `/billing` shows Growth, active, renewal date ≈ 1 month; team badge `1 / 15` |
+| 9 | Super Admin overview | **MRR = $79** (USD line) |
+| 10 | Optional EGP check: sign up a 2nd test company, lock it, request Starter, activate with amount `1900`, currency **EGP** | MRR shows **$79** and **١٬٩٠٠ ج.م.** on separate lines |
+| 11 | Reject flow: request again from a test tenant, click **رفض** with a reason | reason appears on that tenant's `/billing` |
+| 12 | `/super-admin/audit` | rows for activate (with currency), reject, status changes |
+
+**Cleanup after testing** (keeps the DB clean; MRR returns to real numbers):
+
+```sql
+-- suspend test tenants (keeps history)
+update public.tenants set status = 'cancelled' where name in ('Test Co', 'Test Co 2');
+```
+
+> `tenants` is write-protected for app users, but the SQL Editor runs as the database owner, so this works. Use it only for test tenants.
+
+---
+
+## 8. After go-live
+
+- [ ] Supabase → **Database → Backups**: confirm daily backups (Pro plan) before taking real customers' data.
+- [ ] Supabase → **Advisors** (Security & Performance): review any warnings.
+- [ ] Keep `SUPABASE_SERVICE_ROLE_KEY` only in Vercel; rotate it if it ever leaks.
+- [ ] Every new DB change = a new migration file + `npx supabase db push`. Never edit production tables by hand.

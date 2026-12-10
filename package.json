@@ -1,0 +1,47 @@
+{
+  "name": "new-crm",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start",
+    "lint": "next lint"
+  },
+  "dependencies": {
+    "@ai-sdk/google": "^4.0.17",
+    "@ai-sdk/groq": "^1.2.9",
+    "@dnd-kit/core": "^6.3.1",
+    "@dnd-kit/sortable": "^10.0.0",
+    "@dnd-kit/utilities": "^3.2.2",
+    "@fontsource/ibm-plex-sans-arabic": "^5.3.1",
+    "@hello-pangea/dnd": "^18.0.1",
+    "@hookform/resolvers": "3.10.0",
+    "@supabase/ssr": "^0.12.3",
+    "@supabase/supabase-js": "^2.110.5",
+    "@types/papaparse": "^5.5.2",
+    "ai": "^3.4.33",
+    "cmdk": "^1.1.1",
+    "date-fns": "^4.4.0",
+    "exceljs": "^4.4.0",
+    "lucide-react": "^1.24.0",
+    "next": "14.2.35",
+    "papaparse": "^5.5.4",
+    "react": "^18",
+    "react-dom": "^18",
+    "react-hook-form": "7.81.0",
+    "recharts": "^3.9.2",
+    "xlsx": "^0.18.5",
+    "zod": "^3.25.76"
+  },
+  "devDependencies": {
+    "@types/node": "^20",
+    "@types/react": "^18",
+    "@types/react-dom": "^18",
+    "eslint": "^8",
+    "eslint-config-next": "14.2.35",
+    "postcss": "^8",
+    "tailwindcss": "^3.4.1",
+    "typescript": "^5"
+  }
+}

@@ -1,0 +1,110 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* ── Madar design tokens ─────────────────────────────────────────────────────
+   RGB channels (no "rgb()") so Tailwind opacity modifiers work.
+   Hex reference is next to each value.                                       */
+:root {
+  --primary:         5 150 105;   /* #059669 */
+  --primary-hover:   4 120 87;    /* #047857 */
+  --primary-ink:     4 120 87;    /* #047857 text in primary colour */
+  --primary-soft:    236 253 245; /* #ECFDF5 */
+  --primary-border:  167 243 208; /* #A7F3D0 */
+  --primary-solid:        4 120 87; /* #047857 fills behind white text (WCAG AA 5.5:1) */
+  --primary-solid-hover:  6 95 70;  /* #065F46 */
+
+  --canvas:          248 250 252; /* #F8FAFC */
+  --surface:         255 255 255; /* #FFFFFF */
+  --subtle:          244 244 245; /* #F4F4F5 */
+  --line:            228 228 231; /* #E4E4E7 */
+  --ink:             24 24 27;    /* #18181B */
+  --muted:           82 82 91;    /* #52525B */
+
+  --success:         5 150 105;   /* #059669 */
+  --warning:         217 119 6;   /* #D97706 */
+  --danger:          220 38 38;   /* #DC2626 */
+
+  --console:         24 24 27;    /* #18181B */
+
+  color-scheme: light;
+}
+
+/* ── Base ─────────────────────────────────────────────────────────────────── */
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
+}
+
+body {
+  color:       rgb(var(--ink));
+  background:  rgb(var(--canvas));
+  font-family: 'IBM Plex Sans Arabic', system-ui, -apple-system, 'Segoe UI', Tahoma, sans-serif;
+  font-size:   14px;
+  line-height: 1.6;
+}
+
+/* Native form controls inherit the light theme */
+input, select, textarea {
+  color: rgb(var(--ink));
+}
+select option {
+  color: rgb(var(--ink));
+  background: rgb(var(--surface));
+}
+
+/* ── Scrollbar ───────────────────────────────────────────────────────────── */
+::-webkit-scrollbar          { width: 8px; height: 8px; }
+::-webkit-scrollbar-track    { background: transparent; }
+::-webkit-scrollbar-thumb    { background: #D4D4D8; border-radius: 999px; border: 2px solid transparent; background-clip: padding-box; }
+::-webkit-scrollbar-thumb:hover { background: #A1A1AA; background-clip: padding-box; }
+
+/* ── Focus ring ─────────────────────────────────────────────────────────── */
+:focus-visible {
+  outline: 2px solid rgb(var(--primary));
+  outline-offset: 2px;
+}
+
+/* ── Chrome autofill: keep fields white ─────────────────────────────────── */
+input:-webkit-autofill,
+input:-webkit-autofill:hover,
+input:-webkit-autofill:focus {
+  -webkit-text-fill-color: rgb(var(--ink));
+  -webkit-box-shadow: 0 0 0 1000px #FFFFFF inset;
+  transition: background-color 5000s ease-in-out 0s;
+}
+
+/* ── Utilities ──────────────────────────────────────────────────────────── */
+@layer utilities {
+  .text-balance { text-wrap: balance; }
+
+  /* Brand gradient text (kept for existing headings) */
+  .text-brand-gradient {
+    background: linear-gradient(105deg, #047857 0%, #059669 50%, #10B981 100%);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+    background-clip: text;
+  }
+
+  /* Frosted surface for sticky bars / overlays */
+  .glass {
+    background: rgba(255, 255, 255, 0.85);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+  }
+
+  .hide-scrollbar {
+    -ms-overflow-style: none;
+    scrollbar-width: none;
+  }
+  .hide-scrollbar::-webkit-scrollbar {
+    display: none;
+  }
+}
