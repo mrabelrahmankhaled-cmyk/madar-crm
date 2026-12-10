@@ -12,8 +12,8 @@ import Logo from '@/components/brand/Logo'
 
 // ── Local schema (mirrors server-side; keeps the client bundle small) ─────────
 const loginSchema = z.object({
-  email:    z.string().email('Please enter a valid email').trim(),
-  password: z.string().min(6, 'Password must be at least 6 characters'),
+  email:    z.string().email('أدخل بريداً إلكترونياً صحيحاً').trim(),
+  password: z.string().min(6, 'كلمة المرور يجب أن تكون 6 أحرف على الأقل'),
 })
 type LoginInput = z.infer<typeof loginSchema>
 
@@ -117,8 +117,8 @@ export default function LoginPage() {
             >
               {/* Email */}
               <div>
-                <label htmlFor="email" className="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-muted">
-                  Email Address
+                <label htmlFor="email" className="mb-1.5 block text-sm font-semibold text-zinc-700">
+                  البريد الإلكتروني
                 </label>
                 <div className={fieldWrap}>
                   <Mail size={16} className={iconCls} />
@@ -142,8 +142,8 @@ export default function LoginPage() {
 
               {/* Password */}
               <div>
-                <label htmlFor="password" className="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-muted">
-                  Password
+                <label htmlFor="password" className="mb-1.5 block text-sm font-semibold text-zinc-700">
+                  كلمة المرور
                 </label>
                 <div className={`${fieldWrap} flex items-center`}>
                   <Lock size={16} className={iconCls} />
@@ -158,7 +158,7 @@ export default function LoginPage() {
                   />
                   <button
                     type="button"
-                    aria-label={showPassword ? 'Hide password' : 'Show password'}
+                    aria-label={showPassword ? 'إخفاء كلمة المرور' : 'إظهار كلمة المرور'}
                     onClick={() => setShowPassword((v) => !v)}
                     className="absolute right-3.5 top-1/2 -translate-y-1/2 text-zinc-500 transition hover:text-zinc-700"
                   >
@@ -184,17 +184,17 @@ export default function LoginPage() {
                 {isBusy ? (
                   <>
                     <Loader2 size={16} className="animate-spin" />
-                    Signing in…
+                    جارٍ تسجيل الدخول…
                   </>
                 ) : (
-                  'Sign In'
+                  'تسجيل الدخول'
                 )}
               </button>
             </form>
 
             {/* Footer note */}
             <p className="mt-8 text-center text-sm text-muted" dir="rtl">
-              شركتك لسه مش مسجلة؟{' '}
+              ليس لدى شركتك حساب بعد؟{' '}
               <Link href="/signup" className="font-semibold text-primary-ink hover:text-primary-ink">
                 ابدأ تجربة مجانية
               </Link>

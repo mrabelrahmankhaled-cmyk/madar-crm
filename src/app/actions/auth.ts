@@ -12,13 +12,13 @@ import { signupSchema, normalizePhone, type SignupInput } from '@/lib/validation
 // ─────────────────────────────────────────────────────────────────────────────
 const loginSchema = z.object({
   email: z
-    .string({ required_error: 'Email is required' })
-    .email('Please enter a valid email address')
+    .string({ required_error: 'البريد الإلكتروني مطلوب' })
+    .email('أدخل بريداً إلكترونياً صحيحاً')
     .trim()
     .toLowerCase(),
   password: z
-    .string({ required_error: 'Password is required' })
-    .min(6, 'Password must be at least 6 characters'),
+    .string({ required_error: 'كلمة المرور مطلوبة' })
+    .min(6, 'كلمة المرور يجب أن تكون 6 أحرف على الأقل'),
 })
 
 export type LoginInput = z.infer<typeof loginSchema>
@@ -59,15 +59,15 @@ export async function logIn(
     if (/email not confirmed/i.test(signInError.message)) {
       return {
         success: false,
-        error: 'لازم تأكد بريدك الإلكتروني الأول. افتح رسالة التأكيد اللي وصلتك واضغط على الرابط.',
+        error: 'يرجى تأكيد بريدك الإلكتروني أولاً عبر الرابط المرسل إليك.',
       }
     }
     return {
       success: false,
       error:
         signInError.message.includes('Invalid login')
-          ? 'Invalid email or password. Please try again.'
-          : 'Authentication failed. Please try again later.',
+          ? 'البريد الإلكتروني أو كلمة المرور غير صحيحة.'
+          : 'تعذّر تسجيل الدخول حالياً. حاول مرة أخرى بعد قليل.',
     }
   }
 
