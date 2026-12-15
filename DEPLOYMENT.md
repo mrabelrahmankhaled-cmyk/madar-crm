@@ -28,7 +28,7 @@ Do the steps in order. Each step has a **✅ Check** — don't move on until it 
 
 ---
 
-## 2. Push all migrations (50 files)
+## 2. Push all migrations
 
 From the project folder (`D:\new_crm`), with the Supabase CLI installed (`npm i -g supabase` or `npx supabase`):
 
@@ -117,6 +117,8 @@ where n.nspname = 'public' and c.relkind = 'r' and not c.relrowsecurity;
 | `SUPABASE_SERVICE_ROLE_KEY` | service_role / secret key | **server only** |
 | `NEXT_PUBLIC_SITE_URL` | `https://app.yourdomain.com` | used in confirmation emails; must match Supabase Site URL |
 | `NEXT_PUBLIC_PAYMENT_INSTRUCTIONS` | e.g. `إنستاباي: name@instapay\nأو تحويل بنكي: ...` | shown before the reference field. `\n` = new line |
+| `CRON_SECRET` | long random string (`openssl rand -hex 32`) | **server only**. Protects `/api/cron/daily-report`; Vercel sends it automatically. Without it no daily reports are generated |
+| `NEXT_PUBLIC_SUPPORT_EMAIL` | e.g. `support@yourdomain.com` | shown on `/privacy`, `/terms`, `/data-deletion` |
 
 ### Optional
 
@@ -125,6 +127,7 @@ where n.nspname = 'public' and c.relkind = 'r' and not c.relrowsecurity;
 | `NEXT_PUBLIC_BRAND_NAME` | `مدار` (default if empty) — product name in the logo, sidebar, browser title, PWA name |
 | `NEXT_PUBLIC_BRAND_TAGLINE` | default `نظام إدارة العملاء والمبيعات لفرق المبيعات العربية` — page description |
 | `NEXT_PUBLIC_APP_TIMEZONE` | default `Africa/Cairo` — time zone for all dates/times shown in the app (IANA name, e.g. `Asia/Riyadh`) |
+| `NEXT_PUBLIC_COMPANY_LEGAL_NAME` | your registered company name on the legal pages (placeholder text if empty) |
 | `NEXT_PUBLIC_SALES_CONTACT_URL` | e.g. `https://wa.me/2010xxxxxxx` — "تواصل معنا" link for plans without a price |
 | `GEMINI_API_KEY` | AI features (lead analysis, WhatsApp reply suggestions). **Paid-tier key**, server-only. Without it the AI panel shows "غير مفعّلة" |
 | `GEMINI_MODEL` | default `gemini-3.5-flash-lite` |
@@ -221,6 +224,19 @@ update public.tenants set status = 'cancelled' where name in ('Test Co', 'Test C
 2. **اقتراح رسالة واتساب** → choose a goal → **اكتب الرسالة** → **فتح في واتساب** opens WhatsApp with the text.
 3. Vercel → Logs, search `"scope":"ai"`: `ai_model_not_found` means a model name in `GEMINI_MODEL` / `GEMINI_FALLBACK_MODELS` is wrong or retired — fix the env var; `ai_served_by_fallback` means the primary model failed and a fallback answered.
 4. Monthly AI limits per plan: `plans.ai_monthly_limit` (trial 50, starter 300, growth 1000, business 3000, internal unlimited). Change with SQL, e.g. `update plans set ai_monthly_limit = 500 where id = 'starter';`
+
+## 7c. Manager assistant & daily report check
+
+1. Migration `20260105000001_manager_assistant.sql` must be applied (`npx supabase db push --remote`).
+2. Sign in as the workspace admin → sidebar **اسأل مدار** → click a suggested question: a short answer appears with collapsible data tables underneath. Employees with the role permission `view_reports` (team leaders, branch managers) see only their own scope; sales reps get "متاح للمديرين والمشرفين".
+3. Sidebar **التقرير اليومي** → **إنشاء تقرير اليوم الآن**: a written summary + tables appear and are saved in the history list.
+4. Scheduled report: `vercel.json` runs `/api/cron/daily-report` once a day at **18:00 UTC** (≈ 20:00 Cairo in winter, 21:00 in summer; Riyadh 21:00). On the Hobby plan Vercel may fire it any time within that hour. Vercel → **Settings → Cron Jobs** shows it after the deploy; you can press **Run** there to test. Admins get a notification «تقرير اليوم جاهز». Re-running the same day does not create duplicates.
+5. Logs: search `"scope":"cron"` → `daily_report_done` shows `created / skipped / failed` per run.
+6. Each written report / question uses 1 AI request from the workspace's monthly quota. A day with no activity gets a fixed text without using AI. If the quota is used up, the report is still saved with the numbers only.
+
+## 7d. Legal pages
+
+`/privacy`, `/terms` and `/data-deletion` are public (no sign-in) and linked from the login and signup pages. They are **templates**: set `NEXT_PUBLIC_SUPPORT_EMAIL` and `NEXT_PUBLIC_COMPANY_LEGAL_NAME`, replace `[الدولة]/[المدينة]` / `[Country]/[City]` in `src/app/terms/page.tsx`, and have a lawyer review them before relying on them. Meta's app review asks for the Privacy Policy URL and the Data Deletion Instructions URL.
 
 ## 8. After go-live
 

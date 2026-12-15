@@ -2,6 +2,7 @@
 
 import { useState, useTransition } from 'react'
 import Link from 'next/link'
+import LegalLinks from '@/components/legal/LegalLinks'
 import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import {
@@ -148,6 +149,11 @@ export default function SignupPage() {
                 {isBusy && <Loader2 size={16} className="animate-spin" />}
                 إنشاء حساب الشركة
               </button>
+              <p className="text-center text-xs text-zinc-500">
+                بإنشاء الحساب فإنك توافق على{' '}
+                <Link href="/terms" className="text-primary-ink hover:underline">شروط الاستخدام</Link> و{' '}
+                <Link href="/privacy" className="text-primary-ink hover:underline">سياسة الخصوصية</Link>.
+              </p>
             </form>
 
             <p className="mt-6 text-center text-sm text-muted">
@@ -158,6 +164,7 @@ export default function SignupPage() {
             </p>
           </div>
         </div>
+        <LegalLinks className="mt-4" />
       </div>
     </main>
   )

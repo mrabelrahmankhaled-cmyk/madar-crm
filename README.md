@@ -19,6 +19,13 @@ is isolated from every other tenant at the database level.
 - The model only receives what the signed-in user can see (all reads use the user's RLS client); phone / e-mail fields are not sent.
 - Quota: `plans.ai_monthly_limit` per workspace per month, reserved atomically with `ai_consume()` before each call and refunded on failure.
 
+### Manager assistant («اسأل مدار») & daily report
+
+- Numbers always come from SQL, never from the model. `supabase/migrations/20260105000001_manager_assistant.sql` adds `mgr_*` functions (team activity, status changes from `sys_audit_logs`, employee timeline, stale leads, pipeline). Each checks the caller: ADMIN = whole workspace, `view_reports` permission = `get_users_in_my_scope`, others refused.
+- `src/lib/ai/manager.ts`: question → JSON plan (which reports, period, employee) → runs the reports with the caller's client → model writes a short Arabic answer from the results. Page: `/assistant`.
+- Daily report: `src/lib/reports/daily.ts`, page `/reports/daily` (ADMIN), cron `src/app/api/cron/daily-report/route.ts` (`vercel.json`, needs `CRON_SECRET`), stored in `manager_reports`.
+- Legal pages: `/privacy`, `/terms`, `/data-deletion` (public).
+
 ## Deploying
 
 See **[DEPLOYMENT.md](DEPLOYMENT.md)** — ordered checklist for a new Supabase + Vercel project, Auth settings, first Super Admin, USD plan prices (`supabase/sql/set_plan_prices_usd.sql`) and a live end-to-end test.
@@ -142,7 +149,7 @@ tries to read, write and link data across tenants:
 
 ```bash
 # needs a local Postgres listening on /tmp/pg:5433 (or set PGHOST / PGPORT)
-./supabase/tests/run_tests.sh     # tenant isolation + billing suites
+./supabase/tests/run_tests.sh     # isolation, billing, AI quota, manager assistant suites
 ```
 
 Run it before every deploy that touches `supabase/migrations`.

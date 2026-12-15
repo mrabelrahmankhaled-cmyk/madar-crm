@@ -3,7 +3,9 @@ import { NextResponse, type NextRequest } from 'next/server'
 import type { Database } from '@/types/database'
 
 /** Pages reachable without a session. */
-const PUBLIC_PREFIXES = ['/login', '/signup', '/auth']
+const PUBLIC_PREFIXES = ['/login', '/signup', '/auth', '/privacy', '/terms', '/data-deletion']
+/** Legal pages: open to everyone, signed in or not, locked or not (Meta review needs them public). */
+const LEGAL = ['/privacy', '/terms', '/data-deletion']
 /** Pages a signed-in user must not see (they bounce to the app). */
 const GUEST_ONLY = ['/login', '/signup']
 /** Shown to signed-in users whose workspace has no access (trial ended / suspended). */
@@ -78,6 +80,7 @@ export async function updateSession(request: NextRequest) {
   // ── Signed in ─────────────────────────────────────────────────────────────
   if (matches(pathname, GUEST_ONLY)) return redirectTo('/')
   if (matches(pathname, ['/auth'])) return supabaseResponse
+  if (matches(pathname, LEGAL)) return supabaseResponse
 
   // Platform admin panel: only platform_admins; independent of any workspace.
   if (matches(pathname, [SUPER_ADMIN_PREFIX])) {

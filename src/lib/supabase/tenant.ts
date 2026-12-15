@@ -38,6 +38,9 @@ function rawServiceClient(): SupabaseClient<Database> {
   if (!url || !key) throw new Error('Missing NEXT_PUBLIC_SUPABASE_URL or SUPABASE_SERVICE_ROLE_KEY')
   return createSupabaseClient<Database>(url, key, {
     auth: { autoRefreshToken: false, persistSession: false },
+    // Never let Next's data cache serve service-role reads (cron / webhooks
+    // must always see the current rows).
+    global: { fetch: (input: any, init?: any) => fetch(input, { ...init, cache: 'no-store' }) },
   })
 }
 
@@ -140,6 +143,16 @@ export function createTenantAdminClient(tenantId: string): SupabaseClient<Databa
       return Reflect.get(target, prop, receiver)
     },
   }) as SupabaseClient<Database>
+}
+
+/**
+ * Workspaces that get the scheduled daily manager report (service role).
+ * The only cross-tenant read exposed to app code; returns ids and names only.
+ */
+export async function listReportTenants(): Promise<{ tenant_id: string; tenant_name: string }[]> {
+  const { data, error } = await (rawServiceClient() as any).rpc('mgr_report_tenants')
+  if (error) throw new Error(`mgr_report_tenants failed: ${error.message}`)
+  return (data ?? []) as { tenant_id: string; tenant_name: string }[]
 }
 
 export type TenantContext = {

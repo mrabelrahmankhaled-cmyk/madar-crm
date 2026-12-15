@@ -12,6 +12,8 @@ import {
   CalendarCheck2,
   ShieldAlert,
   CreditCard,
+  Sparkles,
+  FileText,
 } from 'lucide-react'
 import type { AppRole } from '@/types/database'
 
@@ -34,6 +36,8 @@ interface NavItem {
   roles?:   AppRole[]
   /** If true, show the urgentTaskCount badge on this item */
   showBadge?: boolean
+  /** Hidden from the mobile bottom bar (kept short); still in the desktop sidebar. */
+  desktopOnly?: boolean
 }
 
 const NAV_ITEMS: NavItem[] = [
@@ -49,6 +53,21 @@ const NAV_ITEMS: NavItem[] = [
     href:      '/tasks',
     icon:      <CalendarCheck2 size={18} strokeWidth={1.75} />,
     showBadge: true,
+  },
+  {
+    labelAr: 'اسأل مدار',
+    labelEn: 'Assistant',
+    href:    '/assistant',
+    icon:    <Sparkles size={18} strokeWidth={1.75} />,
+    roles:   ['ADMIN', 'SALES_SUPERVISOR'],
+  },
+  {
+    labelAr: 'التقرير اليومي',
+    labelEn: 'Daily report',
+    href:    '/reports/daily',
+    icon:    <FileText size={18} strokeWidth={1.75} />,
+    roles:   ['ADMIN'],
+    desktopOnly: true,
   },
   {
     labelAr: 'التقارير',
@@ -119,6 +138,11 @@ export default function Sidebar({
     })
   }
 
+
+  // Most specific match wins (so /reports/daily doesn't also light up /reports).
+  const activeHref = visibleItems
+    .filter((it) => pathname === it.href || (it.href !== '/' && pathname.startsWith(`${it.href}/`)))
+    .sort((a, b) => b.href.length - a.href.length)[0]?.href
   return (
     <>
       {/* ── Desktop Sidebar ──────────────────────────────────────────────── */}
@@ -138,9 +162,7 @@ export default function Sidebar({
         </p>
         <ul className="space-y-0.5" role="list">
           {visibleItems.map((item) => {
-            const isActive =
-              pathname === item.href ||
-              (item.href !== '/' && pathname.startsWith(item.href.split('/')[1] ? `/${item.href.split('/')[1]}` : item.href))
+            const isActive = item.href === activeHref
 
             const badgeCount = item.showBadge ? urgentTaskCount : 0
 
@@ -210,10 +232,8 @@ export default function Sidebar({
         className="md:hidden fixed bottom-0 left-0 z-50 flex h-20 w-full items-center justify-around border-t border-line bg-surface/95 px-2 pb-1 shadow-[0_-8px_30px_rgba(0,0,0,0.4)] backdrop-blur-xl"
         dir="rtl"
       >
-        {visibleItems.map((item) => {
-          const isActive =
-            pathname === item.href ||
-            (item.href !== '/' && pathname.startsWith(item.href.split('/')[1] ? `/${item.href.split('/')[1]}` : item.href))
+        {visibleItems.filter((item) => !item.desktopOnly).map((item) => {
+          const isActive = item.href === activeHref
           const badgeCount = item.showBadge ? urgentTaskCount : 0
 
           return (

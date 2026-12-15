@@ -2,6 +2,7 @@
 
 import { useEffect, useState, useTransition } from 'react'
 import Link from 'next/link'
+import LegalLinks from '@/components/legal/LegalLinks'
 import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { z } from 'zod'
@@ -206,6 +207,7 @@ export default function LoginPage() {
         <p className="mt-4 text-center text-[11px] text-zinc-500">
           {BRAND_NAME} · v1.0.0
         </p>
+        <LegalLinks className="mt-2" />
       </div>
     </main>
   )

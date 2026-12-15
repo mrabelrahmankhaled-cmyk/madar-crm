@@ -51,3 +51,19 @@ export function endOfDayInAppTz(dateKey: string): string | null {
   const offset = appTzOffsetMs(new Date(naiveUtc))
   return new Date(naiveUtc - offset).toISOString()
 }
+
+/** 00:00:00 of a calendar date (YYYY-MM-DD) in the app time zone, as a Date. */
+export function startOfDayInAppTz(dateKey: string): Date {
+  const [y, m, d] = dateKey.split('-').map(Number)
+  const naiveUtc = Date.UTC(y, m - 1, d, 0, 0, 0)
+  // the offset can differ around DST changes; evaluate it at the target instant
+  const guess = naiveUtc - appTzOffsetMs(new Date(naiveUtc))
+  return new Date(naiveUtc - appTzOffsetMs(new Date(guess)))
+}
+
+/** Adds whole calendar days to a YYYY-MM-DD key. */
+export function addDaysToKey(dateKey: string, days: number): string {
+  const [y, m, d] = dateKey.split('-').map(Number)
+  const t = new Date(Date.UTC(y, m - 1, d + days))
+  return t.toISOString().slice(0, 10)
+}

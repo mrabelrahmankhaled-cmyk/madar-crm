@@ -3,13 +3,8 @@
 import { z } from 'zod'
 import { createClient } from '@/lib/supabase/server'
 import { getCachedSystemFields } from '@/lib/services/systemFields'
-import {
-  generate,
-  isAiConfigured,
-  AiBlockedError,
-  AiConfigError,
-  type GeminiSchema,
-} from '@/lib/ai/gemini'
+import { generate, isAiConfigured, type GeminiSchema } from '@/lib/ai/gemini'
+import { reserveAiRequest as reserve, aiFailure as failure, type AiUsageInfo } from '@/lib/ai/quota'
 
 // ─────────────────────────────────────────────────────────────────────────────
 //  Types
@@ -29,10 +24,7 @@ export interface LeadInsight {
   author?: { full_name: string } | null
 }
 
-export interface AiUsageInfo {
-  used: number
-  limit: number | null
-}
+export type { AiUsageInfo }
 
 export type AiResult<T> =
   | { success: true; data: T; usage: AiUsageInfo }
@@ -132,33 +124,6 @@ async function loadLeadContext(supabase: any, leadId: string, opts: { messages: 
   let text = lines.join('\n')
   if (text.length > MAX_CONTEXT) text = `${text.slice(0, MAX_CONTEXT)}\n…(تم اختصار باقي السجل)`
   return { leadName: lead.lead_name, ownerName: lead.owner?.full_name ?? null, text }
-}
-
-// ─────────────────────────────────────────────────────────────────────────────
-//  Quota helpers
-// ─────────────────────────────────────────────────────────────────────────────
-
-async function reserve(supabase: any): Promise<{ ok: true; usage: AiUsageInfo } | { ok: false; error: string; code: 'QUOTA' | 'DISABLED' }> {
-  const { data, error } = await supabase.rpc('ai_consume')
-  const row = Array.isArray(data) ? data[0] : data
-  if (error || !row) return { ok: false, code: 'DISABLED', error: 'تعذّر التحقق من رصيد الذكاء الاصطناعي. حاول مرة أخرى.' }
-  const usage = { used: Number(row.used) || 0, limit: row.monthly_limit == null ? null : Number(row.monthly_limit) }
-  if (!row.allowed) {
-    return usage.limit === 0
-      ? { ok: false, code: 'DISABLED', error: 'ميزات الذكاء الاصطناعي غير متاحة في باقتك الحالية.' }
-      : { ok: false, code: 'QUOTA', error: `استهلكت رصيد الذكاء الاصطناعي لهذا الشهر (${usage.limit} طلب). رقِّ الباقة أو انتظر بداية الشهر القادم.` }
-  }
-  return { ok: true, usage }
-}
-
-function failure(err: unknown): { success: false; error: string; code: 'UNAVAILABLE' | 'BLOCKED' | 'AUTH' } {
-  if (err instanceof AiBlockedError) {
-    return { success: false, code: 'BLOCKED', error: 'رفض نموذج الذكاء الاصطناعي معالجة هذا المحتوى.' }
-  }
-  if (err instanceof AiConfigError) {
-    return { success: false, code: 'AUTH', error: 'إعدادات الذكاء الاصطناعي غير صحيحة. تواصل مع الدعم.' }
-  }
-  return { success: false, code: 'UNAVAILABLE', error: 'خدمة الذكاء الاصطناعي مشغولة حالياً. حاول مرة أخرى بعد قليل.' }
 }
 
 const SHARED_RULES = `
