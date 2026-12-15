@@ -43,7 +43,7 @@ export default async function SuperAdminOverview() {
         <p className="mt-1 text-2xl font-extrabold text-ink">{value}</p>
       </div>
     )
-    return href ? <Link href={href}>{inner}</Link> : inner
+    return href ? <Link prefetch={false} href={href}>{inner}</Link> : inner
   }
 
   return (

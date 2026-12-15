@@ -531,7 +531,7 @@ export default function ReportsClient({
 
         {/* ── Operational Reports Shortcuts ──────────────────────────── */}
         <div className="mb-6 grid grid-cols-1 gap-4 sm:grid-cols-2" dir="rtl">
-          <Link
+          <Link prefetch={false}
             href="/reports/calls"
             className="group flex items-center gap-4 rounded-2xl border border-line bg-surface p-5 shadow-xl transition-all hover:border-primary-border hover:bg-zinc-100"
           >
@@ -544,7 +544,7 @@ export default function ReportsClient({
             </div>
           </Link>
 
-          <Link
+          <Link prefetch={false}
             href="/reports/status-updates"
             className="group flex items-center gap-4 rounded-2xl border border-line bg-surface p-5 shadow-xl transition-all hover:border-indigo-500/30 hover:bg-zinc-100"
           >

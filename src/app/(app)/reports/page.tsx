@@ -1,5 +1,5 @@
 import { redirect } from 'next/navigation'
-import { createClient } from '@/lib/supabase/server'
+import { can, getRequestSupabase, getSessionContext } from '@/lib/auth/session'
 import { startOfWeek, startOfMonth } from 'date-fns'
 import ReportsClient from './ReportsClient'
 import type { AppRole } from '@/types/database'
@@ -14,26 +14,35 @@ export default async function ReportsPage({
 }: {
   searchParams: { period?: string, country?: string, branch?: string, team?: string, employee?: string }
 }) {
-  const supabase = createClient()
-  const { data: { user } } = await supabase.auth.getUser()
+  const supabase = getRequestSupabase()
 
-  if (!user) {
-    redirect('/login')
-  }
-
-  const { data: hasViewReports } = await (supabase.rpc as any)('has_permission', { req_permission: 'view_reports' })
-  const { data: profile } = await supabase
-    .from('profiles')
-    .select('role, dashboard_config, team_id, teams(branch_id, branches(country_id)), dynamic_role_id, roles(scope_level)')
-    .eq('id', user.id)
-    .single<any>()
-
-  const userRole = profile?.role || 'SALES_REP'
-  const canViewReports = !!hasViewReports
-
-  if (!canViewReports) {
+  // Role / permission / scope: one cached call shared with the layout.
+  const ctx = await getSessionContext()
+  if (!ctx) redirect('/login')
+  if (!ctx.profile) redirect('/locked')
+  const user = { id: ctx.userId }
+  const hasViewReports = can(ctx, 'view_reports')
+  if (!hasViewReports) {
     redirect('/leads')
   }
+
+  const validIds = ctx.scopeIds.length > 0 ? ctx.scopeIds : [user.id]
+
+  // In parallel: report-specific profile fields (dashboard config, team ->
+  // branch -> country) and the hierarchy of everyone in scope (for filters).
+  const [{ data: profile }, { data: profilesHierarchy }] = await Promise.all([
+    supabase
+      .from('profiles')
+      .select('role, dashboard_config, team_id, teams(branch_id, branches(country_id)), dynamic_role_id, roles(scope_level)')
+      .eq('id', user.id)
+      .single<any>(),
+    supabase
+      .from('profiles')
+      .select('id, full_name, team_id, teams(id, name, branch_id, branches(id, name, country_id, countries(id, name)))')
+      .in('id', validIds) as any,
+  ])
+
+  const userRole = profile?.role || 'SALES_REP'
 
   const initialConfigs = profile?.dashboard_config || []
 
@@ -75,17 +84,7 @@ export default async function ReportsPage({
   const startDateIso = startDate.toISOString()
 
 
-  // 0. Get Scope
-  const { data: rawScope, error: scopeError } = await (supabase.rpc as any)('get_users_in_my_scope', { p_user_id: user.id })
-  let scopeIds: string[] = []
-  if (rawScope && Array.isArray(rawScope)) {
-    // Handle both flat arrays and arrays of objects { get_users_in_my_scope: 'uuid' }
-    scopeIds = rawScope.map((item: any) => typeof item === 'string' ? item : item.get_users_in_my_scope || Object.values(item)[0])
-  }
-  const validIds = scopeIds.length > 0 ? scopeIds : [user.id]
-
   // Fetch full hierarchy for valid users to build filters
-  const { data: profilesHierarchy } = await supabase.from('profiles').select('id, full_name, team_id, teams(id, name, branch_id, branches(id, name, country_id, countries(id, name)))').in('id', validIds)
   
   // Apply URL filters to compute final filteredIds
   let filteredIds = validIds
@@ -105,62 +104,31 @@ export default async function ReportsPage({
   if (filteredIds.length === 0) filteredIds = ['00000000-0000-0000-0000-000000000000'] // dummy id if empty
 
   // 1. Fetch KPIs
-  const [leadsCountRes, usersCountRes, actionsCountRes, systemFieldsRes, callsCountRes] = await Promise.all([
+  const [leadsCountRes, usersCountRes, actionsCountRes, systemFieldsRes, callsCountRes, perfRes] = await Promise.all([
     supabase.from('leads').select('id', { count: 'exact', head: true }).in('owner_id', filteredIds).gte('created_at', startDateIso),
     supabase.from('profiles').select('id', { count: 'exact', head: true }).in('id', filteredIds),
     supabase.from('audit_logs').select('id', { count: 'exact', head: true }).gte('created_at', startDateIso).in('user_id', filteredIds),
     supabase.from('system_fields').select('field_name, field_label, field_type').eq('module', 'LEADS').eq('is_active', true).order('display_order', { ascending: true }),
-    supabase.from('audit_logs').select('id', { count: 'exact', head: true }).eq('action', 'PHONE_CALL').gte('created_at', startDateIso).in('user_id', filteredIds)
+    supabase.from('audit_logs').select('id', { count: 'exact', head: true }).eq('action', 'PHONE_CALL').gte('created_at', startDateIso).in('user_id', filteredIds),
+    // Employee performance: one grouped query for everyone (was 4 count queries per employee).
+    (supabase as any).rpc('get_team_performance', { p_user_ids: filteredIds, p_from: startDateIso }),
   ])
 
   // Removed Activity Feed Query
 
   // 3. Fetch Employee Performance
-  const { data: profiles } = await supabase.from('profiles').select('id, full_name').in('id', filteredIds)
-  
-  const performanceMap = new Map()
-  if (profiles) {
-    await Promise.all(profiles.map(async (p: any) => {
-      // Fetch assigned leads count (already scoped by RLS, but we filter by specific user)
-      const { count: leadsCount } = await supabase
-        .from('leads')
-        .select('*', { count: 'exact', head: true })
-        .eq('owner_id', p.id)
-        .gte('created_at', startDateIso)
+  const { data: perfRows, error: perfError } = perfRes
+  if (perfError) console.error('[reports] get_team_performance failed:', perfError.message)
 
-      // Fetch calls count
-      const { count: callsCount } = await supabase
-        .from('audit_logs')
-        .select('*', { count: 'exact', head: true })
-        .eq('user_id', p.id)
-        .eq('action', 'PHONE_CALL')
-        .gte('created_at', startDateIso)
-
-      // Fetch whatsapp count (action = WHATSAPP_CHAT)
-      const { count: waChatCount } = await supabase
-        .from('audit_logs')
-        .select('*', { count: 'exact', head: true })
-        .eq('user_id', p.id)
-        .eq('action', 'WHATSAPP_CHAT')
-        .gte('created_at', startDateIso)
-        
-      // Fetch whatsapp count from UPDATE logs (action = UPDATE, details->>message ilike %واتساب%)
-      const { count: waUpdateCount } = await supabase
-        .from('audit_logs')
-        .select('*', { count: 'exact', head: true })
-        .eq('user_id', p.id)
-        .eq('action', 'UPDATE')
-        .ilike('details->>message', '%واتساب%')
-        .gte('created_at', startDateIso)
-
-      performanceMap.set(p.id, {
-        id: p.id,
-        name: p.full_name,
-        calls: callsCount || 0,
-        whatsapp: (waChatCount || 0) + (waUpdateCount || 0),
-        assignedLeads: leadsCount || 0
-      })
-    }))
+  const performanceMap = new Map<string, { id: string; name: string; calls: number; whatsapp: number; assignedLeads: number }>()
+  for (const r of (perfRows ?? []) as Array<{ user_id: string; full_name: string; assigned_leads: number; calls: number; whatsapp: number }>) {
+    performanceMap.set(r.user_id, {
+      id: r.user_id,
+      name: r.full_name,
+      calls: Number(r.calls) || 0,
+      whatsapp: Number(r.whatsapp) || 0,
+      assignedLeads: Number(r.assigned_leads) || 0,
+    })
   }
 
   let employeePerformance = Array.from(performanceMap.values())

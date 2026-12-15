@@ -173,7 +173,7 @@ export default function Topbar({
 
                 {/* Menu items */}
                 <div className="py-1" dir="rtl">
-                  <Link
+                  <Link prefetch={false}
                     href="/settings/personal"
                     className="flex w-full items-center gap-3 px-4 py-2.5 text-sm text-muted transition hover:bg-zinc-100 hover:text-ink"
                     onClick={() => setDropdownOpen(false)}

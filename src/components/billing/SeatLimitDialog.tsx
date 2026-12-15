@@ -42,7 +42,7 @@ export default function SeatLimitDialog({
           </p>
           <div className="flex gap-3">
             {canUpgrade && (
-              <Link
+              <Link prefetch={false}
                 href="/billing"
                 className="flex-1 rounded-xl bg-primary-solid py-2.5 text-center text-sm font-bold text-white transition hover:bg-primary-solid-hover"
               >

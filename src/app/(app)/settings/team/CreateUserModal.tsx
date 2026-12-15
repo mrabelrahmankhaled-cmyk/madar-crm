@@ -121,7 +121,7 @@ export default function CreateUserModal({
               <div className="mb-6 rounded-xl border border-red-500/20 bg-red-500/10 p-4 text-sm font-medium text-red-700">
                 {error}
                 {isSeatLimit && (
-                  <Link
+                  <Link prefetch={false}
                     href="/billing"
                     className="mt-3 inline-block rounded-lg bg-primary-solid px-4 py-1.5 text-xs font-bold text-white"
                   >

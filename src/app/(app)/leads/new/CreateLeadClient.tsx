@@ -586,7 +586,7 @@ export default function CreateLeadClient({
 
         {/* ── Footer ────────────────────────────────────────────────────── */}
         <div className="flex items-center justify-end gap-4 border-t border-line bg-canvas/50 px-8 py-5">
-          <Link
+          <Link prefetch={false}
             href="/leads"
             className="rounded-xl px-5 py-2.5 text-sm font-semibold text-muted transition hover:bg-zinc-50 hover:text-ink"
           >

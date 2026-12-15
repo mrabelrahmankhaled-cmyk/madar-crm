@@ -56,7 +56,7 @@ export default async function ImportDetailsPage({ params }: { params: { batchId:
       {/* ── Header ────────────────────────────────────────────────────────── */}
       <div className="mb-8 flex items-center justify-between">
         <div className="flex items-center gap-4">
-          <Link
+          <Link prefetch={false}
             href="/settings/import-history"
             className="flex h-10 w-10 items-center justify-center rounded-xl bg-surface text-muted transition hover:bg-zinc-100 hover:text-ink"
           >

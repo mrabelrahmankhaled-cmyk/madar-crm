@@ -163,7 +163,7 @@ export default function KanbanBoardClient({
         </div>
         <div className="flex items-center gap-3">
           <div className="flex items-center rounded-xl bg-canvas p-1 ring-1 ring-line">
-            <Link href="/leads" className="flex items-center gap-2 rounded-lg px-3 py-1.5 text-xs font-medium text-muted transition hover:text-ink">
+            <Link prefetch={false} href="/leads" className="flex items-center gap-2 rounded-lg px-3 py-1.5 text-xs font-medium text-muted transition hover:text-ink">
               <LayoutList size={14} /> عرض الجدول
             </Link>
             <button className="flex items-center gap-2 rounded-lg bg-zinc-100 px-3 py-1.5 text-xs font-bold text-ink shadow">
@@ -230,7 +230,7 @@ export default function KanbanBoardClient({
                                     <div className="flex h-6 w-6 items-center justify-center rounded-full bg-canvas ring-1 ring-line">
                                       <User size={10} className="text-primary-ink" />
                                     </div>
-                                    <span className="text-[10px] text-zinc-500 font-medium">
+                                    <span className="text-[10px] text-zinc-600 font-medium">
                                       {lead.owner?.full_name || 'غير محدد'}
                                     </span>
                                   </div>

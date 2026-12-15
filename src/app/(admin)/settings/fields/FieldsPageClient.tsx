@@ -202,7 +202,7 @@ export default function FieldsPageClient({ initialFields }: FieldsPageClientProp
             </div>
             <div>
               <nav aria-label="Breadcrumb" className="flex items-center gap-1.5 text-xs text-zinc-500 mb-1" dir="rtl">
-                <Link href="/settings" className="hover:text-ink transition">الإعدادات</Link>
+                <Link prefetch={false} href="/settings" className="hover:text-ink transition">الإعدادات</Link>
                 <ChevronRight size={12} className="rotate-180" />
                 <span className="text-zinc-700">منشئ الحقول</span>
               </nav>

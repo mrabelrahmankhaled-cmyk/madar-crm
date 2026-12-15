@@ -43,7 +43,7 @@ export default function SubscriptionBanner({ sub }: { sub: MySubscription | null
         {message}
         {sub.pending_request && <span className="text-xs opacity-80">(طلبك قيد المراجعة)</span>}
       </p>
-      <Link
+      <Link prefetch={false}
         href="/billing"
         className="rounded-lg bg-primary-solid px-4 py-1.5 text-xs font-bold text-white transition hover:bg-primary-solid-hover"
       >

@@ -1,3 +1,4 @@
+import { toLatinDigits } from '@/lib/search/leadSearch'
 // =============================================================================
 //  Phone & Date Normalisation Utilities
 //  Used during CSV import and lead creation to enforce consistent storage format.
@@ -27,7 +28,8 @@
 export function normalizePhoneNumber(raw: string | null | undefined): string {
   if (!raw) return ''
 
-  let s = raw.trim()
+  // Arabic-Indic / Persian digits ("٠٩٣…") would otherwise be dropped by \d below.
+  let s = toLatinDigits(String(raw)).trim()
 
   // Step 1 — drop a leading + before we strip non-digits
   if (s.startsWith('+')) {

@@ -770,7 +770,7 @@ export default function LeadProfileClient({
         {/* ── Header ─────────────────────────────────────────────────────── */}
         <div className="mb-8 flex flex-col items-start gap-4 sm:flex-row sm:items-center sm:justify-between">
           <div className="flex items-start gap-4 sm:items-center">
-            <Link
+            <Link prefetch={false}
               href="/leads"
               className="mt-1 flex shrink-0 h-10 w-10 items-center justify-center rounded-xl bg-zinc-50 text-muted transition hover:bg-zinc-100 hover:text-ink sm:mt-0"
             >

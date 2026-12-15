@@ -16,7 +16,7 @@ export default function SuperAdminNav() {
       {TABS.map((t) => {
         const active = t.href === '/super-admin' ? pathname === t.href : pathname.startsWith(t.href)
         return (
-          <Link
+          <Link prefetch={false}
             key={t.href}
             href={t.href}
             className={`rounded-md px-3 py-1.5 font-semibold transition ${

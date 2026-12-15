@@ -155,7 +155,7 @@ export default function CallsPageClient({ initialCalls, currentUserName }: Calls
         {/* ── Header ── */}
         <header className="mb-8" dir="rtl">
           <nav className="mb-2 flex items-center gap-1.5 text-xs text-zinc-500">
-            <Link href="/reports" className="hover:text-ink transition">التقارير</Link>
+            <Link prefetch={false} href="/reports" className="hover:text-ink transition">التقارير</Link>
             <ChevronRight size={12} className="rotate-180" />
             <span className="text-zinc-700">مكالمات الفريق اليوم</span>
           </nav>

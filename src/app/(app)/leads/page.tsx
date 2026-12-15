@@ -1,6 +1,8 @@
 import { Suspense } from 'react'
-import { createClient } from '@/lib/supabase/server'
+import { redirect } from 'next/navigation'
+import { can, getRequestSupabase, getSessionContext } from '@/lib/auth/session'
 import { getCachedSystemFields } from '@/lib/services/systemFields'
+import { buildLeadSearchOrFilter, escapeLike } from '@/lib/search/leadSearch'
 import LeadsPageClient from './LeadsPageClient'
 import type { Lead, SystemField, AppRole } from '@/types/database'
 
@@ -26,28 +28,26 @@ export default async function LeadsPage({
 }: {
   searchParams: { [key: string]: string | string[] | undefined }
 }) {
-  const supabase = createClient()
+  const supabase = getRequestSupabase()
 
-  // ── Resolve current user role ──────────────────────────────────────────────
-  const { data: { user } } = await supabase.auth.getUser()
-  const { data: profile } = user
-    ? await supabase
-        .from('profiles')
-        .select('full_name, role, roles(scope_level, name)')
-        .eq('id', user.id)
-        .single<any>()
-    : { data: null }
+  // Role, permissions and data scope: one cached call shared with the layout.
+  const ctx = await getSessionContext()
+  if (!ctx?.profile) redirect('/locked')
+  const user = { id: ctx.userId }
+  const profile = ctx.profile
 
-  // ── Fetch global setting ───────────────────────────────────────────────────
-  const { data: settingData } = await (supabase as any)
-    .from('system_settings')
-    .select('value')
-    .eq('key', 'hide_rejected_leads')
-    .maybeSingle()
-  
+  // Independent lookups in parallel: the hide-rejected setting and the field config.
+  const [{ data: settingData }, rawFields] = await Promise.all([
+    (supabase as any)
+      .from('system_settings')
+      .select('value')
+      .eq('key', 'hide_rejected_leads')
+      .maybeSingle(),
+    getCachedSystemFields('LEADS', ctx.tenantId),
+  ])
   const hideRejectedLeads = settingData?.value === true
   
-  const roleName = profile?.roles?.[0]?.name || profile?.roles?.name || ''
+  const roleName = profile.dynamic_role_name || ''
   const isCeoOrViceCeo = roleName === 'الرئيس التنفيذي' || roleName === 'نائبة الرئيس التنفيذي'
 
   // ── Parse Search Params ────────────────────────────────────────────────────
@@ -77,9 +77,11 @@ export default async function LeadsPage({
   function applyFilters(q: any, skipStatus = false, skipUnread = false) {
     let base = q.is('deleted_at', null)
 
-    if (search.trim() !== '') {
-      const qs = `%${search.trim()}%`
-      base = base.or(`lead_name.ilike.${qs},unified_phone.ilike.${qs}`)
+    // Name or phone. Phone input ("+963 932-745", Arabic digits, …) is reduced
+    // to digits like stored numbers; all user text is escaped for PostgREST/ILIKE.
+    const searchFilter = buildLeadSearchOrFilter(search)
+    if (searchFilter) {
+      base = base.or(searchFilter)
     }
 
     if (!skipStatus && statusFilter !== 'ALL') {
@@ -99,6 +101,8 @@ export default async function LeadsPage({
     for (const key of Object.keys(searchParams)) {
       if (key.startsWith('adv_')) {
         const fieldName = key.replace('adv_', '')
+        // Field names come from the URL: only plain identifiers reach the query.
+        if (!/^[A-Za-z0-9_]{1,64}$/.test(fieldName)) continue
         const val = typeof searchParams[key] === 'string' ? searchParams[key] as string : ''
         if (!val) continue
 
@@ -124,7 +128,7 @@ export default async function LeadsPage({
           } else if (val === 'حساب تجريبي' || val === 'تم فتح حساب تجريبي') {
             base = base.or('custom_data->>account_type.ilike.حساب تجريبي%,lead_status.ilike.%حساب تجريبي%')
           } else {
-            base = base.ilike(`custom_data->>${fieldName}`, `${val}%`)
+            base = base.ilike(`custom_data->>${fieldName}`, `${escapeLike(val)}%`)
           }
         } else if (fieldName === 'lead_status') {
           if (val === 'null' || !val) {
@@ -137,7 +141,7 @@ export default async function LeadsPage({
             base = base.eq('lead_status', val)
           }
         } else {
-          base = base.ilike(`custom_data->>${fieldName}`, `${val}%`)
+          base = base.ilike(`custom_data->>${fieldName}`, `${escapeLike(val)}%`)
         }
       }
     }
@@ -173,50 +177,22 @@ export default async function LeadsPage({
   const sortField = typeof searchParams.sortField === 'string' ? searchParams.sortField : 'created_at'
   const sortDir = typeof searchParams.sortDir === 'string' ? searchParams.sortDir : 'desc'
   
-  if (sortField.startsWith('custom_')) {
-    query = query.order('created_at', { ascending: sortDir === 'asc', nullsFirst: false })
-  } else {
-    query = query.order(sortField, { ascending: sortDir === 'asc', nullsFirst: false })
-  }
+  // Sort column comes from the URL: only known columns, anything else -> created_at.
+  const SORTABLE = new Set(['created_at', 'updated_at', 'lead_name', 'unified_phone', 'lead_status', 'lead_source', 'last_contact_date', 'owner_id'])
+  const safeSortField = SORTABLE.has(sortField) ? sortField : 'created_at'
+  query = query.order(safeSortField, { ascending: sortDir === 'asc', nullsFirst: false })
 
   // ── Fetch system fields (cached for 1 hour, auto-invalidated on admin edits) ──
-  const rawFields = await getCachedSystemFields('LEADS')
+  // Permissions and scope from the session context (were 8 separate RPCs).
+  const canDeleteClient = can(ctx, 'delete_clients')
+  const canExportClient = can(ctx, 'export_excel')
+  const canImportClient = can(ctx, 'import_excel')
+  const canTransferClient = can(ctx, 'transfer_leads')
+  const canCreateClient = can(ctx, 'add_clients')
+  const canEditClient = can(ctx, 'edit_clients')
+  const validIds = ctx.scopeIds.length > 0 ? ctx.scopeIds : [user.id]
+  const validTransferIds = ctx.transferScopeIds.length > 0 ? ctx.transferScopeIds : [user.id]
 
-  // ── Fire scope RPCs + permission RPCs in parallel (no user data, safe) ──────
-  const [
-    { data: rawScope },
-    { data: rawTransferScope },
-    { data: canDeleteClient },
-    { data: canExportClient },
-    { data: canImportClient },
-    { data: canTransferClient },
-    { data: canCreateClient },
-    { data: canEditClient },
-  ] = await Promise.all([
-    (supabase.rpc as any)('get_users_in_my_scope', { p_user_id: user?.id }),
-    (supabase.rpc as any)('get_transfer_users_in_my_scope', { p_user_id: user?.id }),
-    (supabase.rpc as any)('has_permission', { req_permission: 'delete_clients' }),
-    (supabase.rpc as any)('has_permission', { req_permission: 'export_excel' }),
-    (supabase.rpc as any)('has_permission', { req_permission: 'import_excel' }),
-    (supabase.rpc as any)('has_permission', { req_permission: 'transfer_leads' }),
-    (supabase.rpc as any)('has_permission', { req_permission: 'add_clients' }),
-    (supabase.rpc as any)('has_permission', { req_permission: 'edit_clients' }),
-  ])
-
-  // ── Build scope ID lists ────────────────────────────────────────────────
-  let scopeIds: string[] = []
-  if (rawScope && Array.isArray(rawScope)) {
-    scopeIds = rawScope.map((item: any) => typeof item === 'string' ? item : item.get_users_in_my_scope || Object.values(item)[0])
-  }
-  const validIds = scopeIds.length > 0 ? scopeIds : [user?.id]
-
-  let transferScopeIds: string[] = []
-  if (rawTransferScope && Array.isArray(rawTransferScope)) {
-    transferScopeIds = rawTransferScope.map((item: any) => typeof item === 'string' ? item : item.get_transfer_users_in_my_scope || Object.values(item)[0])
-  }
-  const validTransferIds = transferScopeIds.length > 0 ? transferScopeIds : [user?.id]
-
-  // ── Derive statusOptions (needed below) ────────────────────────────────
   const statusField = (rawFields as any[])?.find(f => f.field_name === 'lead_status')
   const statusOptions = (Array.isArray(statusField?.options) ? statusField.options : ['جديد', 'قيد التواصل', 'Closed Won']) as string[]
 
@@ -283,12 +259,12 @@ export default async function LeadsPage({
         initialLeads={(rawLeads ?? []) as LeadWithOwner[]}
         totalLeads={totalLeads}
         systemFields={(rawFields ?? []) as SystemField[]}
-        userRole={profile?.role ?? 'SALES_REP'}
+        userRole={profile.role ?? 'SALES_REP'}
         currentUser={{
-          id: user?.id || '',
-          full_name: profile?.full_name || '',
-          role: profile?.role || 'SALES_REP',
-          data_scope_level: profile?.roles?.scope_level || (profile?.role === 'BRANCH_MANAGER' ? 'BRANCH' : (profile?.role === 'SALES_REP' ? 'OWN' : 'ALL'))
+          id: user.id,
+          full_name: profile.full_name || '',
+          role: profile.role || 'SALES_REP',
+          data_scope_level: profile.scope_level || ((profile.role as string) === 'BRANCH_MANAGER' ? 'BRANCH' : (profile.role === 'SALES_REP' ? 'OWN' : 'ALL'))
         }}
         profiles={rawProfiles ?? []}
         transferProfiles={rawTransferProfiles ?? []}

@@ -89,7 +89,7 @@ export default function ImportHistoryClient({ history }: { history: ImportHistor
                   <td className="px-4 py-3 text-end">
                     <div className="flex items-center justify-end gap-2">
                       {batchId && (
-                        <Link
+                        <Link prefetch={false}
                           href={`/settings/import-history/${batchId}`}
                           className="inline-flex items-center gap-1.5 rounded-lg border border-line bg-zinc-100 px-3 py-1.5 text-xs font-semibold text-zinc-700 transition hover:bg-zinc-200 hover:text-ink"
                         >

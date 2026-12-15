@@ -1,5 +1,6 @@
 'use client'
 
+import { buildLeadSearchOrFilter, escapeLike } from '@/lib/search/leadSearch'
 import { useState, useMemo, useTransition, useCallback, useEffect, useRef } from 'react'
 import { createClient } from '@/lib/supabase/client'
 import Link from 'next/link'
@@ -352,6 +353,10 @@ function getRoleLabel(role?: string) {
 //  Main Component
 // ─────────────────────────────────────────────────────────────────────────────
 
+
+/** Columns the list may be sorted by (the sort field comes from the URL). */
+const SORTABLE_COLUMNS = new Set(['created_at', 'updated_at', 'lead_name', 'unified_phone', 'lead_status', 'lead_source', 'last_contact_date', 'owner_id'])
+
 export interface LeadsPageClientProps {
   initialLeads: LeadWithOwner[]
   totalLeads?: number
@@ -501,16 +506,16 @@ export default function LeadsPageClient({
         `)
         .is('deleted_at', null)
 
-      const search = searchParams.get('search') || ''
-      if (search.trim()) {
-        const qs = `%${search.trim()}%`
-        query = query.or(`lead_name.ilike.${qs},unified_phone.ilike.${qs}`)
+      const searchFilter = buildLeadSearchOrFilter(searchParams.get('search'))
+      if (searchFilter) {
+        query = query.or(searchFilter)
       }
 
       // Apply advanced filters from URL
       searchParams.forEach((val, key) => {
         if (!key.startsWith('adv_') || !val) return
         const field = key.replace('adv_', '')
+        if (!/^[A-Za-z0-9_]{1,64}$/.test(field)) return
         if (field === 'lead_source') query = query.eq('lead_source', val)
         else if (field === 'owner_id') query = query.eq('owner_id', val)
         else if (field === 'account_type') {
@@ -519,7 +524,7 @@ export default function LeadsPageClient({
           } else if (val === 'حساب تجريبي' || val === 'تم فتح حساب تجريبي') {
             query = query.or('custom_data->>account_type.ilike.حساب تجريبي%,lead_status.ilike.%حساب تجريبي%')
           } else {
-            query = query.ilike(`custom_data->>${field}`, `${val}%`)
+            query = query.ilike(`custom_data->>${field}`, `${escapeLike(val)}%`)
           }
         }
         else if (field === 'lead_status') {
@@ -536,16 +541,12 @@ export default function LeadsPageClient({
         else if (field === 'created_at') query = query.gte('created_at', `${val}T00:00:00Z`).lte('created_at', `${val}T23:59:59Z`)
         else if (field === 'updated_at') query = query.gte('updated_at', `${val}T00:00:00Z`).lte('updated_at', `${val}T23:59:59Z`)
         else if (field === 'last_contact_date') query = query.gte('last_contact_date', `${val}T00:00:00Z`).lte('last_contact_date', `${val}T23:59:59Z`)
-        else query = query.ilike(`custom_data->>${field}`, `${val}%`)
+        else query = query.ilike(`custom_data->>${field}`, `${escapeLike(val)}%`)
       })
 
       const sortField = searchParams.get('sortField') || 'created_at'
       const sortDir = searchParams.get('sortDir') || 'desc'
-      if (!sortField.startsWith('custom_')) {
-        query = query.order(sortField, { ascending: sortDir === 'asc' })
-      } else {
-        query = query.order('created_at', { ascending: sortDir === 'asc' })
-      }
+      query = query.order(SORTABLE_COLUMNS.has(sortField) ? sortField : 'created_at', { ascending: sortDir === 'asc' })
 
       query = query.range(0, 49) // PAGE_SIZE - 1
 
@@ -1276,10 +1277,12 @@ export default function LeadsPageClient({
               <Search className="absolute right-3 top-1/2 -translate-y-1/2 text-muted" size={18} />
               <input
                 type="text"
+                // auto: Arabic names read RTL, a pasted "+963 …" stays LTR so the "+" keeps its place
+                dir="auto"
                 placeholder="ابحث بالاسم أو الهاتف..."
                 value={searchInput}
                 onChange={(e) => setSearchInput(e.target.value)}
-                className="w-full rounded-xl border border-line bg-zinc-100 py-2.5 pe-4 ps-10 text-sm text-ink placeholder-zinc-400 transition focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary"
+                className="w-full rounded-xl border border-line bg-zinc-100 py-2.5 pl-4 pr-10 text-sm text-ink placeholder-zinc-400 transition focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary"
               />
             </div>
             <div className="relative">

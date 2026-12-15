@@ -1,6 +1,7 @@
 'use server'
 
 import { createClient } from '@/lib/supabase/server'
+import { buildLeadSearchOrFilter, containsPattern } from '@/lib/search/leadSearch'
 export type SearchResultItem = {
   type: 'lead' | 'task'
   id: string
@@ -13,23 +14,29 @@ export async function globalSearch(query: string): Promise<SearchResultItem[]> {
   const { data: { user } } = await supabase.auth.getUser()
   if (!user || !query.trim()) return []
 
-  const q = `%${query.trim()}%`
+  const leadFilter = buildLeadSearchOrFilter(query)
+  const taskPattern = containsPattern(query)
+  if (!leadFilter && !taskPattern) return []
 
   // Fetch leads
   // Using ilike on lead_name and unified_phone
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const { data: leads } = await (supabase.from('leads') as any)
-    .select('id, lead_name, unified_phone')
-    .is('deleted_at', null)
-    .or(`lead_name.ilike.${q},unified_phone.ilike.${q}`)
-    .limit(5)
+  const { data: leads } = leadFilter
+    ? await (supabase.from('leads') as any)
+        .select('id, lead_name, unified_phone')
+        .is('deleted_at', null)
+        .or(leadFilter)
+        .limit(5)
+    : { data: [] }
 
   // Fetch tasks
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const { data: tasks } = await (supabase.from('lead_tasks') as any)
-    .select('id, title, lead_id, leads(lead_name)')
-    .ilike('title', q)
-    .limit(5)
+  const { data: tasks } = taskPattern
+    ? await (supabase.from('lead_tasks') as any)
+        .select('id, title, lead_id, leads(lead_name)')
+        .ilike('title', taskPattern)
+        .limit(5)
+    : { data: [] }
 
   const results: SearchResultItem[] = []
 

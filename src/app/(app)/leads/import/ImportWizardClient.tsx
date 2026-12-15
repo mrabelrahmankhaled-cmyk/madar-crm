@@ -441,7 +441,7 @@ export default function ImportWizardClient({ systemFields }: ImportWizardClientP
         {/* ── Header ────────────────────────────────────────────────────── */}
         <div className="mb-8">
           <div className="mb-1 flex items-center gap-2 text-xs text-zinc-500">
-            <Link href="/leads" className="transition hover:text-primary-ink">العملاء المحتملون</Link>
+            <Link prefetch={false} href="/leads" className="transition hover:text-primary-ink">العملاء المحتملون</Link>
             <span>/</span>
             <span className="text-zinc-700">استيراد ملف</span>
           </div>
@@ -892,7 +892,7 @@ export default function ImportWizardClient({ systemFields }: ImportWizardClientP
                 >
                   <RefreshCw size={14} /> استيراد ملف آخر
                 </button>
-                <Link
+                <Link prefetch={false}
                   href="/leads"
                   className="flex items-center gap-2 rounded-xl bg-primary-solid px-6 py-2.5 text-sm font-bold text-white shadow-sm transition hover:bg-primary-solid-hover"
                 >

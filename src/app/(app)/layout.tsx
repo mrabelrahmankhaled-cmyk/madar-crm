@@ -1,9 +1,9 @@
 import { redirect } from 'next/navigation'
-import { createClient } from '@/lib/supabase/server'
+import { can, getRequestSupabase, getSessionContext, getSessionUser } from '@/lib/auth/session'
+import { appDateKey, endOfDayInAppTz } from '@/lib/format/locale'
 import Sidebar from '@/components/layout/Sidebar'
 import Topbar from '@/components/layout/Topbar'
 import SubscriptionBanner from '@/components/billing/SubscriptionBanner'
-import { fetchMySubscription } from '@/lib/billing/subscription'
 import CommandPaletteClient from '@/components/layout/CommandPaletteClient'
 import AdminAssistantClient from '@/components/chat/AdminAssistantClient'
 import type { AppRole } from '@/types/database'
@@ -20,50 +20,41 @@ import type { ReactNode } from 'react'
  *  3. Fetch urgent task count for sidebar badge (overdue + due today).
  */
 export default async function AppLayout({ children }: { children: ReactNode }) {
-  const supabase = createClient()
-
-  // ── Auth check ────────────────────────────────────────────────────────────
-  const {
-    data: { user },
-  } = await supabase.auth.getUser()
-
+  // ── Auth (JWT verified locally; middleware already checked with the server)
+  const user = await getSessionUser()
   if (!user) redirect('/login')
 
-  // ── Resolve profile ───────────────────────────────────────────────────────
-  const { data: profile } = await supabase
-    .from('profiles')
-    .select('full_name, role, roles:dynamic_role_id(name)')
-    .eq('id', user.id)
-    .single<any>()
+  const supabase = getRequestSupabase()
+
+  // ── One round trip for role / permissions / subscription, in parallel with
+  //    the sidebar badge (overdue + due today, until 23:59:59 Cairo time).
+  const endOfTodayIso = endOfDayInAppTz(appDateKey(new Date())) ?? new Date().toISOString()
+  const [ctx, urgentTaskCount] = await Promise.all([
+    getSessionContext(),
+    (async () => {
+      try {
+        const { count } = await (supabase as any)
+          .from('lead_tasks')
+          .select('id', { count: 'exact', head: true })
+          .eq('owner_id', user.id)
+          .eq('is_completed', false)
+          .lte('due_date', endOfTodayIso)
+        return count ?? 0
+      } catch {
+        return 0 // badge is best-effort
+      }
+    })(),
+  ])
 
   // No visible profile = workspace locked (RLS hides it). Middleware normally
   // catches this first; /locked never redirects back here, so no loop.
-  if (!profile) redirect('/locked')
+  const profile = ctx?.profile
+  if (!ctx || !profile) redirect('/locked')
 
-  const subscription = await fetchMySubscription(supabase)
-
-  // ── Fetch urgent task count (overdue + due today) for sidebar badge ───────
-  // Gracefully fails if the lead_tasks table doesn't exist yet.
-  let urgentTaskCount = 0
-  try {
-    const endOfToday = new Date()
-    endOfToday.setHours(23, 59, 59, 999)
-
-    const { count } = await (supabase as any)
-      .from('lead_tasks')
-      .select('id', { count: 'exact', head: true })
-      .eq('owner_id', user.id)
-      .eq('is_completed', false)
-      .lte('due_date', endOfToday.toISOString())
-
-    urgentTaskCount = count ?? 0
-  } catch {
-    // Table may not exist yet — fail silently
-  }
-
-  const dynamicRoleName = profile.roles?.name
+  const subscription = ctx.subscription
+  const dynamicRoleName = profile.dynamic_role_name ?? undefined
   const isExecutive = dynamicRoleName === 'الرئيس التنفيذي' || dynamicRoleName === 'نائبة الرئيس التنفيذي'
-  const { data: canManageUsers } = await (supabase.rpc as any)('has_permission', { req_permission: 'manage_users' })
+  const canManageUsers = can(ctx, 'manage_users')
 
   // ── Render shell ──────────────────────────────────────────────────────────
   return (
@@ -74,7 +65,7 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
         userRole={profile.role}
         urgentTaskCount={urgentTaskCount}
         dynamicRoleName={dynamicRoleName}
-        canManageUsers={!!canManageUsers || isExecutive}
+        canManageUsers={canManageUsers || isExecutive}
       />
 
       <div className="flex flex-1 flex-col overflow-hidden">
@@ -83,7 +74,7 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
           userId={user.id}
           fullName={profile.full_name}
           userRole={profile.role}
-          dynamicRoleName={profile.roles?.name}
+          dynamicRoleName={dynamicRoleName}
         />
         <main className="flex-1 overflow-y-auto pb-20 md:pb-0">
           {children}

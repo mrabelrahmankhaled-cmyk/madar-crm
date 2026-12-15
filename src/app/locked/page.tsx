@@ -66,7 +66,7 @@ export default async function LockedPage() {
           <Logo size="sm" />
           <div className="flex items-center gap-2">
           {isPlatformAdmin === true && (
-            <Link
+            <Link prefetch={false}
               href="/super-admin"
               className="rounded-xl bg-primary-solid px-4 py-2 text-sm font-bold text-white hover:bg-primary-solid-hover"
             >

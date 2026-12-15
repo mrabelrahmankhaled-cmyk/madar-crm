@@ -37,8 +37,12 @@ const getCachedSystemFieldsForTenant = unstable_cache(
   }
 )
 
-/** System fields of the signed-in user's tenant. */
-export async function getCachedSystemFields(module: string = 'LEADS'): Promise<SystemField[]> {
-  const { tenantId } = await getTenantContext()
-  return getCachedSystemFieldsForTenant(tenantId, module)
+/**
+ * System fields of the signed-in user's tenant.
+ * Pages pass the tenant id they already have from getSessionContext(); other
+ * callers (actions, route handlers) resolve it with the strict server check.
+ */
+export async function getCachedSystemFields(module: string = 'LEADS', tenantId?: string | null): Promise<SystemField[]> {
+  const tid = tenantId ?? (await getTenantContext()).tenantId
+  return getCachedSystemFieldsForTenant(tid, module)
 }

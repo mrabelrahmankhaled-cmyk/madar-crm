@@ -130,7 +130,7 @@ export default async function SettingsDashboard() {
             <h2 className="text-lg font-bold text-ink">{group.section}</h2>
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
               {visibleItems.map((item) => (
-                <Link
+                <Link prefetch={false}
                   key={item.href}
                   href={item.href}
                   className="group flex flex-col gap-3 rounded-xl border border-line bg-surface p-5 transition-all hover:-translate-y-1 hover:border-primary/50 hover:bg-zinc-100 hover:shadow-lg hover:shadow-primary/10"

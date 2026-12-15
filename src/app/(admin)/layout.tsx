@@ -1,9 +1,8 @@
 import { redirect } from 'next/navigation'
-import { createClient } from '@/lib/supabase/server'
+import { getSessionContext, getSessionUser } from '@/lib/auth/session'
 import Sidebar from '@/components/layout/Sidebar'
 import Topbar from '@/components/layout/Topbar'
 import SubscriptionBanner from '@/components/billing/SubscriptionBanner'
-import { fetchMySubscription } from '@/lib/billing/subscription'
 import type { AppRole } from '@/types/database'
 import type { ReactNode } from 'react'
 
@@ -17,33 +16,23 @@ import type { ReactNode } from 'react'
  *     any (admin) child pages.
  */
 export default async function AdminLayout({ children }: { children: ReactNode }) {
-  const supabase = createClient()
-
-  // ── 1. Auth check ──────────────────────────────────────────────────────────
-  const {
-    data: { user },
-  } = await supabase.auth.getUser()
-
+  // ── 1. Auth check (JWT verified locally; middleware already checked) ──────
+  const user = await getSessionUser()
   if (!user) redirect('/login')
 
-  // ── 2. Role check ──────────────────────────────────────────────────────────
-  const { data: profile } = await supabase
-    .from('profiles')
-    .select('full_name, role, roles:dynamic_role_id(name)')
-    .eq('id', user.id)
-    .single<any>()
+  // ── 2. Role check (one round trip: profile + role + subscription) ─────────
+  const ctx = await getSessionContext()
+  const profile = ctx?.profile
+  if (!ctx || !profile) redirect('/locked')
 
-  if (!profile) redirect('/locked')
-
-  const subscription = await fetchMySubscription(supabase)
-
-  const dynamicRoleName = profile?.roles?.name
+  const subscription = ctx.subscription
+  const dynamicRoleName = profile.dynamic_role_name ?? undefined
   const isFullAdmin =
-    profile?.role === 'ADMIN' ||
-    profile?.role === 'DATA_MANAGER' ||
+    profile.role === 'ADMIN' ||
+    profile.role === 'DATA_MANAGER' ||
     dynamicRoleName === 'الرئيس التنفيذي'
 
-  if (!profile || !isFullAdmin) {
+  if (!isFullAdmin) {
     redirect('/leads')
   }
 
@@ -64,7 +53,7 @@ export default async function AdminLayout({ children }: { children: ReactNode })
           userId={user.id}
           fullName={profile.full_name}
           userRole={profile.role}
-          dynamicRoleName={profile.roles?.name}
+          dynamicRoleName={dynamicRoleName}
         />
 
         {/* Scrollable page content */}

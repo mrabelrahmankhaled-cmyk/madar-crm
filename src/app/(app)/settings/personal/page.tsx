@@ -26,7 +26,7 @@ export default async function PersonalSettingsPage() {
     <div className="w-full max-w-2xl mx-auto p-6 lg:p-10" dir="rtl">
       <div className="mb-6">
         <nav aria-label="Breadcrumb" className="flex items-center gap-1.5 text-xs text-zinc-500 mb-2">
-          <Link href="/settings" className="hover:text-ink transition">الإعدادات</Link>
+          <Link prefetch={false} href="/settings" className="hover:text-ink transition">الإعدادات</Link>
           <ChevronRight size={12} className="rotate-180" />
           <span className="text-zinc-700">الإعدادات الشخصية</span>
         </nav>

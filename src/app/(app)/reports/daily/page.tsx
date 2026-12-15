@@ -75,7 +75,7 @@ export default async function DailyReportPage({ searchParams }: { searchParams: 
             <h3 className="text-sm font-bold text-muted">التقارير السابقة</h3>
             <nav className="space-y-1">
               {reports.map((r) => (
-                <Link key={r.id} href={`/reports/daily?id=${r.id}`}
+                <Link prefetch={false} key={r.id} href={`/reports/daily?id=${r.id}`}
                       className={`block rounded-lg px-3 py-2 text-sm ${r.id === selectedId ? 'bg-primary-soft font-semibold text-primary-ink' : 'text-ink hover:bg-zinc-50'}`}>
                   {day(r.report_date)}
                   <span className="ms-1 text-xs text-zinc-500">

@@ -1,5 +1,5 @@
 import { Suspense } from 'react'
-import { createClient } from '@/lib/supabase/server'
+import { can, getRequestSupabase, getSessionContext } from '@/lib/auth/session'
 import LeadProfileClient from './LeadProfileClient'
 import LeadAiPanel from '@/components/ai/LeadAiPanel'
 import { isAiConfigured } from '@/lib/ai/gemini'
@@ -8,7 +8,7 @@ import { getCachedSystemFields } from '@/lib/services/systemFields'
 import { notFound, redirect } from 'next/navigation'
 import type { SystemField, AppRole, AuditLog, LeadNote } from '@/types/database'
 import type { LeadTask } from '@/app/actions/tasks'
-import { getTenantAdmin } from '@/lib/supabase/tenant'
+import { createTenantAdminClient } from '@/lib/supabase/tenant'
 
 export const dynamic = 'force-dynamic'
 
@@ -19,32 +19,19 @@ interface LeadProfilePageProps {
 }
 
 export default async function LeadProfilePage({ params }: LeadProfilePageProps) {
-  const supabase = createClient()
+  const supabase = getRequestSupabase()
 
-  // ── Wave 1: Auth + permissions — all fired in parallel ─────────────────────────────
-  // Previously: auth.getUser + 5 sequential RPC awaits before the data Promise.all
-  const [
-    { data: { user } },
-    { data: roleData },
-    { data: hasViewFinancials },
-    { data: canEdit },
-    { data: canTransfer },
-    { data: canManageSettings },
-  ] = await Promise.all([
-    supabase.auth.getUser(),
-    supabase.rpc('current_user_role'),
-    (supabase.rpc as any)('has_permission', { req_permission: 'view_financials' }),
-    (supabase.rpc as any)('has_permission', { req_permission: 'edit_clients' }),
-    (supabase.rpc as any)('has_permission', { req_permission: 'transfer_leads' }),
-    (supabase.rpc as any)('has_permission', { req_permission: 'manage_settings' }),
-  ])
-
-  if (!user) {
-    redirect('/auth/login')
-  }
-
-  const userRole = (roleData || 'SALES_REP') as AppRole
-  const canViewFinancials = !!hasViewFinancials
+  // ── Wave 1: role + permissions from the session context (one cached call,
+  //    shared with the layout; was getUser + 5 RPCs).
+  const ctx = await getSessionContext()
+  if (!ctx) redirect('/login')
+  if (!ctx.profile || !ctx.tenantId) redirect('/locked')
+  const user = { id: ctx.userId }
+  const userRole = (ctx.profile.role || 'SALES_REP') as AppRole
+  const canViewFinancials = can(ctx, 'view_financials')
+  const canEdit = can(ctx, 'edit_clients')
+  const canTransfer = can(ctx, 'transfer_leads')
+  const canManageSettings = can(ctx, 'manage_settings')
 
   // Audit logs: use admin client for supervisors/admins (bypass RLS)
   let auditLogsQuery = supabase
@@ -54,7 +41,9 @@ export default async function LeadProfilePage({ params }: LeadProfilePageProps) 
     .order('created_at', { ascending: false })
 
   if (userRole === 'SALES_SUPERVISOR' || userRole === 'ADMIN' || canManageSettings) {
-    const adminSupabase = (await getTenantAdmin()).admin as any
+    // Tenant id comes from get_session_context (computed by the database for
+    // this user's verified token), so the service client stays in their workspace.
+    const adminSupabase = createTenantAdminClient(ctx.tenantId) as any
     auditLogsQuery = adminSupabase
       .from('audit_logs')
       .select('*, user:profiles!user_id(full_name)')
@@ -73,7 +62,7 @@ export default async function LeadProfilePage({ params }: LeadProfilePageProps) 
     { data: insightData },
     { data: aiUsageData },
   ] = await Promise.all([
-    getCachedSystemFields('LEADS'),
+    getCachedSystemFields('LEADS', ctx.tenantId),
     supabase.from('profiles').select('id, full_name').order('full_name', { ascending: true }),
     supabase.from('leads').select('*, owner:profiles!owner_id(full_name)').eq('id', params.id).single(),
     auditLogsQuery,

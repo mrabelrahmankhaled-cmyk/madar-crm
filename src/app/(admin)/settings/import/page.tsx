@@ -35,7 +35,7 @@ export default async function ImportHubPage() {
             النظام يدعم تخصيص الحقول والتوزيع الذكي.
           </p>
 
-          <Link 
+          <Link prefetch={false} 
             href="/leads/import"
             className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-primary-solid px-5 py-3 text-sm font-bold text-white shadow-lg shadow-primary/20 transition-all hover:bg-primary-solid-hover hover:shadow-primary/40"
           >

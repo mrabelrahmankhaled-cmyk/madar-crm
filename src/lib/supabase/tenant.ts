@@ -1,3 +1,4 @@
+import { cache } from 'react'
 import { createClient as createSupabaseClient, type SupabaseClient } from '@supabase/supabase-js'
 import type { Database } from '@/types/database'
 import { createClient } from '@/lib/supabase/server'
@@ -167,7 +168,7 @@ export type TenantContext = {
  * Throws TenantAccessError when there is no session or the workspace is
  * suspended / expired (current_tenant_id() returns NULL).
  */
-export async function getTenantContext(): Promise<TenantContext> {
+export const getTenantContext = cache(async function getTenantContext(): Promise<TenantContext> {
   const supabase = createClient()
   const { data: { user } } = await supabase.auth.getUser()
   if (!user) throw new TenantAccessError()
@@ -176,7 +177,7 @@ export async function getTenantContext(): Promise<TenantContext> {
   if (error || !tenantId) throw new TenantAccessError()
 
   return { user: { id: user.id, email: user.email }, tenantId: tenantId as string, supabase }
-}
+})
 
 /** Signed-in user's context plus a service-role client locked to their tenant. */
 export async function getTenantAdmin() {

@@ -509,7 +509,7 @@ export default function TasksDashboardClient({
                 لا توجد مهام معلقة. توجّه إلى صفحة العميل لإضافة مهام جديدة.
               </p>
             </div>
-            <Link
+            <Link prefetch={false}
               href="/leads"
               className="flex items-center gap-2 rounded-xl bg-primary-solid px-6 py-3 text-sm font-bold text-white shadow-lg shadow-primary/20 transition hover:bg-primary-solid-hover"
             >

@@ -264,7 +264,27 @@ WHERE schemaname = 'storage' AND tablename = 'objects' AND policyname LIKE 'what
 
 Note for the WhatsApp go-live step: `whatsapp-service` must also store inbound files under `<tenant_id>/inbound/...`.
 
+## 7f. Session context & team performance (performance)
+
+Migration `20260108000001_session_context_and_team_performance.sql` adds:
+
+* `get_session_context()` — role, permissions, data scope, tenant and subscription in one call. The app layouts and the leads / lead profile / reports pages read it once per request.
+* `get_team_performance(uuid[], timestamptz)` — the `/reports` employee table in one grouped query.
+* index `idx_audit_logs_tenant_action_created`.
+
+**Order matters:** push the migration **before** the code (the new pages call `get_session_context`; without it they show an error page).
+
+After `npx supabase db push --remote`, check in the SQL Editor:
+
+```sql
+SELECT proname, prosecdef AS security_definer FROM pg_proc
+WHERE proname IN ('get_session_context', 'get_team_performance');      -- both rows, security_definer = false
+SELECT indexname FROM pg_indexes WHERE indexname = 'idx_audit_logs_tenant_action_created';  -- 1 row
+SELECT has_function_privilege('anon', 'public.get_session_context()', 'execute');            -- false
+```
+
 ## 8. After go-live
+
 
 
 - [ ] Supabase → **Database → Backups**: confirm daily backups (Pro plan) before taking real customers' data.
