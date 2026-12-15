@@ -30,6 +30,15 @@ async function checkManageSettingsPerm(): Promise<boolean> {
   return canManageSettings(supabase)
 }
 
+
+/** Fields the lead forms cannot work without: never deleted or hidden. */
+const CORE_LEAD_FIELDS = ['lead_name', 'unified_phone']
+
+async function isCoreField(supabase: any, fieldId: string): Promise<boolean> {
+  const { data } = await supabase.from('system_fields').select('field_name').eq('id', fieldId).maybeSingle()
+  return !!data && CORE_LEAD_FIELDS.includes(data.field_name)
+}
+
 // ─────────────────────────────────────────────────────────────────────────────
 //  createSystemField
 // ─────────────────────────────────────────────────────────────────────────────
@@ -136,6 +145,9 @@ export async function toggleFieldActive(
   if (!hasPerm) return { success: false, error: 'Forbidden: insufficient permissions.' }
 
   const supabase = createClient()
+  if (!isActive && await isCoreField(supabase, fieldId)) {
+    return { success: false, error: 'لا يمكن إخفاء اسم العميل أو رقم الهاتف؛ هما حقلان أساسيان.' }
+  }
 
   const { error } = await (supabase
     .from('system_fields') as unknown as {
@@ -273,7 +285,10 @@ export async function deleteField(fieldId: string): Promise<ActionResult> {
   if (!hasPerm) return { success: false, error: 'Forbidden: insufficient permissions to manage system fields.' }
 
   const supabase = createClient()
-  
+  if (await isCoreField(supabase, fieldId)) {
+    return { success: false, error: 'لا يمكن حذف اسم العميل أو رقم الهاتف؛ هما حقلان أساسيان.' }
+  }
+
   const { error } = await supabase
     .from('system_fields')
     .delete()

@@ -31,7 +31,7 @@ SELECT pg_temp.check(:'tenant_a' <> :'tenant_b', 'each signup gets its own tenan
 SELECT pg_temp.check((SELECT role = 'ADMIN' FROM profiles WHERE id = 'a0000000-0000-0000-0000-000000000001'),
                      'tenant owner becomes ADMIN');
 SELECT pg_temp.check((SELECT count(*) = 7 FROM roles WHERE tenant_id = :'tenant_a'), 'template roles cloned into tenant');
-SELECT pg_temp.check((SELECT count(*) = 2 FROM system_fields WHERE tenant_id = :'tenant_a'), 'base fields cloned into tenant');
+SELECT pg_temp.check((SELECT count(*) = 6 FROM system_fields WHERE tenant_id = :'tenant_a'), 'base fields (6) cloned into tenant');
 
 -- An employee invited into A (server sets app_metadata with the service key)
 SELECT id AS rep_role_a FROM roles WHERE tenant_id = :'tenant_a' AND name = 'موظفة مبيعات' \gset
