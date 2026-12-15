@@ -126,7 +126,10 @@ where n.nspname = 'public' and c.relkind = 'r' and not c.relrowsecurity;
 | `NEXT_PUBLIC_BRAND_TAGLINE` | default `نظام إدارة العملاء والمبيعات لفرق المبيعات العربية` — page description |
 | `NEXT_PUBLIC_APP_TIMEZONE` | default `Africa/Cairo` — time zone for all dates/times shown in the app (IANA name, e.g. `Asia/Riyadh`) |
 | `NEXT_PUBLIC_SALES_CONTACT_URL` | e.g. `https://wa.me/2010xxxxxxx` — "تواصل معنا" link for plans without a price |
-| `GROQ_API_KEY` | AI assistant (`/api/chat`) disabled without it |
+| `GEMINI_API_KEY` | AI features (lead analysis, WhatsApp reply suggestions). **Paid-tier key**, server-only. Without it the AI panel shows "غير مفعّلة" |
+| `GEMINI_MODEL` | default `gemini-3.5-flash-lite` |
+| `GEMINI_FALLBACK_MODELS` | ordered, comma-separated, e.g. `gemini-3.1-flash-lite,gemini-3.6-flash,gemini-3.5-flash,gemini-3.7-flash` (cheapest first) |
+| `GEMINI_CALL_TIMEOUT_MS` | default `8000` (per attempt) |
 | `WA_VERIFY_TOKEN` | WhatsApp Cloud API webhook verification (only when you connect Meta) |
 | `META_APP_SECRET` | WhatsApp webhook signature check — **required** once Meta is connected (webhook refuses unsigned requests) |
 | `NEXT_PUBLIC_WA_SERVICE_URL` | URL of the separate `whatsapp-service` (QR sessions) if you deploy it |
@@ -211,6 +214,13 @@ update public.tenants set status = 'cancelled' where name in ('Test Co', 'Test C
 > `tenants` is write-protected for app users, but the SQL Editor runs as the database owner, so this works. Use it only for test tenants.
 
 ---
+
+## 7b. AI check (after setting `GEMINI_API_KEY` and redeploying)
+
+1. Open any lead → **المساعد الذكي** → **تحليل العميل**: a summary, interest badge and next step appear; the usage counter goes up by 1.
+2. **اقتراح رسالة واتساب** → choose a goal → **اكتب الرسالة** → **فتح في واتساب** opens WhatsApp with the text.
+3. Vercel → Logs, search `"scope":"ai"`: `ai_model_not_found` means a model name in `GEMINI_MODEL` / `GEMINI_FALLBACK_MODELS` is wrong or retired — fix the env var; `ai_served_by_fallback` means the primary model failed and a fallback answered.
+4. Monthly AI limits per plan: `plans.ai_monthly_limit` (trial 50, starter 300, growth 1000, business 3000, internal unlimited). Change with SQL, e.g. `update plans set ai_monthly_limit = 500 where id = 'starter';`
 
 ## 8. After go-live
 

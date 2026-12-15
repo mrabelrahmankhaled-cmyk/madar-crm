@@ -12,6 +12,13 @@ is isolated from every other tenant at the database level.
 - `/super-admin` uses the dark `bg-console` (#18181B) header so the platform console is never mistaken for a tenant workspace.
 - Font: IBM Plex Sans Arabic, self-hosted via `@fontsource/ibm-plex-sans-arabic` (no Google Fonts request at build).
 
+## AI (Gemini)
+
+- Client: `src/lib/ai/gemini.ts` — ordered fallback chain (`GEMINI_MODEL` + `GEMINI_FALLBACK_MODELS`), per-attempt timeout, 5-minute cooldown of failing models, JSON logs with `"scope":"ai"` (`ai_model_not_found` = wrong/retired model name).
+- Features (`src/app/actions/ai.ts`, UI `src/components/ai/LeadAiPanel.tsx` on the lead page): lead analysis (summary + interest hot/warm/cold + next step, stored in `lead_ai_insights`) and a suggested WhatsApp reply (not stored, never sent automatically).
+- The model only receives what the signed-in user can see (all reads use the user's RLS client); phone / e-mail fields are not sent.
+- Quota: `plans.ai_monthly_limit` per workspace per month, reserved atomically with `ai_consume()` before each call and refunded on failure.
+
 ## Deploying
 
 See **[DEPLOYMENT.md](DEPLOYMENT.md)** — ordered checklist for a new Supabase + Vercel project, Auth settings, first Super Admin, USD plan prices (`supabase/sql/set_plan_prices_usd.sql`) and a live end-to-end test.

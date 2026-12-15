@@ -115,6 +115,14 @@ export default function PlanRequestPanel({
                   <Check size={15} className="text-emerald-700" />
                   عملاء محتملين بدون حد
                 </li>
+                {plan.ai_monthly_limit !== undefined && (
+                <li className="flex items-center gap-2">
+                  <Check size={15} className="text-emerald-700" />
+                  {plan.ai_monthly_limit == null
+                    ? 'مساعد ذكي بلا حد شهري'
+                    : `مساعد ذكي: ${plan.ai_monthly_limit.toLocaleString(APP_LOCALE)} طلب شهرياً`}
+                </li>
+                )}
               </ul>
               <div className="mt-auto space-y-2">
                 <button

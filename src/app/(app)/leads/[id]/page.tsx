@@ -1,6 +1,9 @@
 import { Suspense } from 'react'
 import { createClient } from '@/lib/supabase/server'
 import LeadProfileClient from './LeadProfileClient'
+import LeadAiPanel from '@/components/ai/LeadAiPanel'
+import { isAiConfigured } from '@/lib/ai/gemini'
+import type { LeadInsight, AiUsageInfo } from '@/app/actions/ai'
 import { getCachedSystemFields } from '@/lib/services/systemFields'
 import { notFound, redirect } from 'next/navigation'
 import type { SystemField, AppRole, AuditLog, LeadNote } from '@/types/database'
@@ -66,14 +69,20 @@ export default async function LeadProfilePage({ params }: LeadProfilePageProps) 
     { data: leadData, error: leadError },
     { data: auditLogsData },
     { data: notesData, error: notesError },
-    { data: tasksData, error: tasksError }
+    { data: tasksData, error: tasksError },
+    { data: insightData },
+    { data: aiUsageData },
   ] = await Promise.all([
     getCachedSystemFields('LEADS'),
     supabase.from('profiles').select('id, full_name').order('full_name', { ascending: true }),
     supabase.from('leads').select('*, owner:profiles!owner_id(full_name)').eq('id', params.id).single(),
     auditLogsQuery,
     supabase.from('lead_notes').select('*, author:profiles!created_by(full_name)').eq('lead_id', params.id).order('created_at', { ascending: false }),
-    (supabase as any).from('lead_tasks').select('*').eq('lead_id', params.id).order('due_date', { ascending: true })
+    (supabase as any).from('lead_tasks').select('*').eq('lead_id', params.id).order('due_date', { ascending: true }),
+    (supabase as any).from('lead_ai_insights')
+      .select('id, lead_id, summary, interest, interest_reason, next_step, model, created_at, author:profiles!created_by(full_name)')
+      .eq('lead_id', params.id).order('created_at', { ascending: false }).limit(1).maybeSingle(),
+    (supabase as any).rpc('get_my_ai_usage'),
   ])
 
   if (leadError || !leadData) {
@@ -82,6 +91,11 @@ export default async function LeadProfilePage({ params }: LeadProfilePageProps) 
   const auditLogs = (auditLogsData || []) as AuditLog[]
   const leadNotes = (!notesError && notesData) ? (notesData as unknown as LeadNote[]) : []
   const leadTasks = (!tasksError && tasksData) ? (tasksData as LeadTask[]) : []
+
+  const aiUsageRow = Array.isArray(aiUsageData) ? aiUsageData[0] : aiUsageData
+  const aiUsage: AiUsageInfo | null = aiUsageRow
+    ? { used: Number(aiUsageRow.used) || 0, limit: aiUsageRow.monthly_limit == null ? null : Number(aiUsageRow.monthly_limit) }
+    : null
 
   return (
     <Suspense fallback={
@@ -101,6 +115,15 @@ export default async function LeadProfilePage({ params }: LeadProfilePageProps) 
         canViewFinancials={canViewFinancials}
         canEdit={!!canEdit}
         canTransfer={!!canTransfer}
+        aiSlot={
+          <LeadAiPanel
+            leadId={params.id}
+            phone={(leadData as any).unified_phone ?? ''}
+            enabled={isAiConfigured() && aiUsage?.limit !== 0}
+            initialInsight={(insightData as LeadInsight | null) ?? null}
+            initialUsage={aiUsage}
+          />
+        }
       />
     </Suspense>
   )

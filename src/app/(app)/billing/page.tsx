@@ -1,5 +1,5 @@
 import { redirect } from 'next/navigation'
-import { CreditCard, Users, CalendarClock } from 'lucide-react'
+import { CreditCard, Users, CalendarClock, Sparkles } from 'lucide-react'
 import { createClient } from '@/lib/supabase/server'
 import PlanRequestPanel from '@/components/billing/PlanRequestPanel'
 import {
@@ -45,14 +45,18 @@ export default async function BillingPage() {
     )
   }
 
-  const [plans, { data: payments }] = await Promise.all([
+  const [plans, { data: payments }, { data: aiUsageData }] = await Promise.all([
     fetchPlans(supabase),
     supabase
       .from('payment_records')
       .select('id, plan_id, billing_cycle, amount, currency, method, reference, status, rejection_reason, created_at, period_end')
       .order('created_at', { ascending: false })
       .limit(20),
+    supabase.rpc('get_my_ai_usage'),
   ])
+  const aiRow = Array.isArray(aiUsageData) ? aiUsageData[0] : aiUsageData
+  const aiUsed = Number(aiRow?.used) || 0
+  const aiLimit: number | null = aiRow?.monthly_limit == null ? null : Number(aiRow.monthly_limit)
   const planName = (id: string) => plans.find((p) => p.id === id)?.name_ar ?? id
 
   const seatPct = Math.min(100, Math.round((sub.seats_used / Math.max(1, sub.seat_limit)) * 100))
@@ -72,7 +76,7 @@ export default async function BillingPage() {
       </div>
 
       {/* Current subscription */}
-      <section className="grid gap-4 md:grid-cols-3">
+      <section className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
         <div className="rounded-2xl border border-line bg-surface p-5">
           <p className="mb-2 flex items-center gap-2 text-sm text-muted"><CreditCard size={16} /> الباقة الحالية</p>
           <p className="text-xl font-bold text-ink">{sub.plan_name_ar ?? sub.plan_id}</p>
@@ -102,6 +106,21 @@ export default async function BillingPage() {
             {daysRemaining(sub) !== null ? `متبقٍ ${daysLabel(daysRemaining(sub)!)}` : '—'}
           </p>
           {endLabel && <p className="mt-2 text-xs text-muted">{endLabel}</p>}
+        </div>
+
+        <div className="rounded-2xl border border-line bg-surface p-5" data-testid="ai-usage-card">
+          <p className="mb-2 flex items-center gap-2 text-sm text-muted"><Sparkles size={16} /> المساعد الذكي</p>
+          <p className="text-xl font-bold text-ink">
+            {aiLimit == null
+              ? `${aiUsed.toLocaleString(APP_LOCALE)} طلب`
+              : `${aiUsed.toLocaleString(APP_LOCALE)} / ${aiLimit.toLocaleString(APP_LOCALE)} طلب`}
+          </p>
+          {aiLimit != null && aiLimit > 0 && (
+            <div className="mt-3 h-2 overflow-hidden rounded-full bg-zinc-100">
+              <div className={`h-full rounded-full ${aiUsed >= aiLimit ? 'bg-red-500' : 'bg-primary'}`} style={{ width: `${Math.min(100, Math.round((aiUsed / aiLimit) * 100))}%` }} />
+            </div>
+          )}
+          <p className="mt-2 text-xs text-muted">{aiLimit == null ? 'بلا حد شهري في باقتك.' : 'يتجدد الرصيد أول كل شهر.'}</p>
         </div>
       </section>
 

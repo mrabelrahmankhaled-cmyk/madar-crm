@@ -33,6 +33,8 @@ export interface Plan {
   currency: string
   is_public: boolean
   sort_order: number
+  /** AI requests per month; null = unlimited */
+  ai_monthly_limit?: number | null
 }
 
 export type BillingCycle = 'monthly' | 'yearly'
@@ -49,7 +51,7 @@ export async function fetchMySubscription(supabase: any): Promise<MySubscription
 export async function fetchPlans(supabase: any): Promise<Plan[]> {
   const { data } = await supabase
     .from('plans')
-    .select('id, name_ar, name_en, seat_limit, price_monthly, price_yearly, currency, is_public, sort_order')
+    .select('id, name_ar, name_en, seat_limit, price_monthly, price_yearly, currency, is_public, sort_order, ai_monthly_limit')
     .order('sort_order', { ascending: true })
   return (data as Plan[]) ?? []
 }

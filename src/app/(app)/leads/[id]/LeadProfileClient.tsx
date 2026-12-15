@@ -66,6 +66,8 @@ interface LeadProfileClientProps {
   currentUserId: string
   initialTasks:  LeadTask[]
   canViewFinancials?: boolean
+  /** Server-rendered AI panel (shown between the header and the tabs). */
+  aiSlot?: React.ReactNode
   canEdit?: boolean
   canTransfer?: boolean
 }
@@ -529,6 +531,7 @@ export default function LeadProfileClient({
   currentUserId,
   initialTasks,
   canViewFinancials = false,
+  aiSlot,
   canEdit = false,
   canTransfer = false,
 }: LeadProfileClientProps) {
@@ -796,7 +799,7 @@ export default function LeadProfileClient({
                 <button
                   onClick={handleWhatsAppClick}
                   title="تواصل عبر واتساب"
-                  className="flex items-center gap-1.5 rounded-lg bg-[#25D366]/10 px-2.5 py-1 text-xs font-bold text-[#128C7E] ring-1 ring-[#25D366]/20 transition hover:bg-[#25D366]/20 hover:text-[#128C7E] active:scale-95"
+                  className="flex items-center gap-1.5 rounded-lg bg-[#25D366]/10 px-2.5 py-1 text-xs font-bold text-[#075E54] ring-1 ring-[#25D366]/30 transition hover:bg-[#25D366]/20 hover:text-[#075E54] active:scale-95"
                 >
                   <MessageCircle size={12} />
                   واتساب
@@ -836,6 +839,8 @@ export default function LeadProfileClient({
             </div>
           )}
         </div>
+
+        {aiSlot}
 
         {/* ── Tabs ───────────────────────────────────────────────────────── */}
         <div className="mb-8 flex w-full space-x-1 space-x-reverse overflow-x-auto rounded-xl bg-surface/50 p-1 ring-1 ring-line hide-scrollbar">
