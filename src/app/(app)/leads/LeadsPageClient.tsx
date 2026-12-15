@@ -1133,6 +1133,7 @@ export default function LeadsPageClient({
             )}
             {canImport && (
               <Link
+                prefetch={false}
                 href="/leads/import"
                 className="flex items-center gap-2 rounded-xl bg-primary-soft px-4 py-2.5 text-sm font-medium text-primary-ink ring-1 ring-primary/20 transition hover:bg-primary-soft"
               >
@@ -1152,6 +1153,7 @@ export default function LeadsPageClient({
             )}
             {canCreate && (
               <Link
+                prefetch={false}
                 href="/leads/new"
                 className="flex items-center gap-2 rounded-xl bg-primary-solid px-5 py-2.5 text-sm font-bold text-white transition hover:bg-primary-solid-hover"
               >
@@ -1474,7 +1476,7 @@ export default function LeadsPageClient({
                             const isUnread = !lead.is_read && !optimisticRead.has(lead.id)
                             return (
                               <td key={col.id} className="px-6 py-4">
-                                <Link 
+                                <Link prefetch={false} 
                                   href={`/leads/${lead.id}`} 
                                   className="flex items-center gap-3 group"
                                   onClick={() => {

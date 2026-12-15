@@ -25,10 +25,9 @@ export default async function NewLeadPage() {
     .eq('id', user.id)
     .single<any>()
 
-  if (!profile || profile.role === 'SALES_REP' || profile.role === 'DATA_MANAGER') {
-    // Only admins or supervisors can see ALL profiles in the dropdown?
-    // Actually, CreateLeadClient handles the dropdown depending on the role.
-  }
+  // Same rule as the createLead action and the "new lead" button.
+  const { data: canAdd } = await (supabase.rpc as any)('has_permission', { req_permission: 'add_clients' })
+  if (!canAdd && profile?.role !== 'ADMIN') redirect('/leads')
 
   // Fetch profiles for the owner dropdown — only active users
   const { data: rawProfiles } = await supabase

@@ -130,7 +130,7 @@ export default function StatusUpdatesClient({ updates }: StatusUpdatesClientProp
                     <div key={update.id} className="grid grid-cols-[1fr_auto_auto_auto_auto] items-center gap-4 px-5 py-4 transition hover:bg-zinc-50">
                       <div>
                         {update.lead_id ? (
-                          <Link
+                          <Link prefetch={false}
                             href={`/leads/${update.lead_id}`}
                             className="font-semibold text-ink hover:text-primary-ink transition"
                           >

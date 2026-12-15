@@ -211,7 +211,7 @@ export default function KanbanBoardClient({
                                     snapshot.isDragging ? 'rotate-2 scale-105 border-primary shadow-primary/20 z-50' : 'border-line hover:border-zinc-300'
                                   }`}
                                 >
-                                  <Link href={`/leads/${lead.id}`} className="absolute inset-0 z-0" />
+                                  <Link prefetch={false} href={`/leads/${lead.id}`} className="absolute inset-0 z-0" />
                                   
                                   <div className="relative z-10 flex items-start justify-between mb-2">
                                     <h4 className="font-bold text-sm text-ink">{lead.lead_name}</h4>

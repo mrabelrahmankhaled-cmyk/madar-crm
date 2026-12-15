@@ -1,5 +1,6 @@
 'use client'
 
+import { OUTGOING_MEDIA_URL_TTL_SECONDS, WHATSAPP_MEDIA_BUCKET, outboundMediaPath } from '@/lib/whatsapp/media'
 import { useState, useEffect, useRef, useCallback } from 'react'
 import {
   ArrowRight,
@@ -371,17 +372,19 @@ function ReplyInput({
         return
       }
 
-      const ext = file.name.split('.').pop() || 'bin'
-      const filename = `${Date.now()}_${Math.random().toString(36).substring(7)}.${ext}`
-      
-      const now = new Date()
-      const yearMonth = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`
-      // Client-side upload path: outbound/<year-month>/<filename>
-      const storagePath = `outbound/${yearMonth}/${filename}`
+      // Private bucket, one folder per workspace (storage RLS enforces it).
+      const { data: tenantId } = await (supabase as any).rpc('current_tenant_id')
+      if (!tenantId) {
+        alert('انتهت الجلسة أو أن حساب الشركة موقوف. سجّل الدخول مرة أخرى.')
+        setIsUploading(false)
+        if (fileInputRef.current) fileInputRef.current.value = ''
+        return
+      }
+      const storagePath = outboundMediaPath(String(tenantId), file.name)
 
       const { error: uploadError } = await supabase.storage
-        .from('whatsapp_media')
-        .upload(storagePath, file, { upsert: true, contentType: mime })
+        .from(WHATSAPP_MEDIA_BUCKET)
+        .upload(storagePath, file, { upsert: false, contentType: mime })
 
       if (uploadError) {
         console.error('File upload failed:', uploadError)
@@ -391,9 +394,18 @@ function ReplyInput({
         return
       }
 
-      const { data: urlData } = supabase.storage
-        .from('whatsapp_media')
-        .getPublicUrl(storagePath)
+      // Meta downloads the file from this URL when the message is sent; the inbox
+      // re-signs it from the path whenever it is displayed later.
+      const { data: urlData, error: signError } = await supabase.storage
+        .from(WHATSAPP_MEDIA_BUCKET)
+        .createSignedUrl(storagePath, OUTGOING_MEDIA_URL_TTL_SECONDS)
+      if (signError || !urlData?.signedUrl) {
+        console.error('Signed URL failed:', signError)
+        alert('تعذّر تجهيز الملف للإرسال. حاول مرة أخرى.')
+        setIsUploading(false)
+        if (fileInputRef.current) fileInputRef.current.value = ''
+        return
+      }
 
       // Send the message immediately with the media
       const trimmed = text.trim()
@@ -401,7 +413,7 @@ function ReplyInput({
       if (textareaRef.current) textareaRef.current.style.height = 'auto'
       
       setIsSending(true)
-      await onSend(trimmed, urlData.publicUrl, mediaType)
+      await onSend(trimmed, urlData.signedUrl, mediaType)
     } catch (err) {
       console.error('Unexpected error during upload:', err)
       alert('حدث خطأ غير متوقع أثناء الرفع.')

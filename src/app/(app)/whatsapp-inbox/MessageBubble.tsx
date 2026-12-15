@@ -1,5 +1,6 @@
 'use client'
 
+import { useSignedMediaUrl } from '@/lib/whatsapp/useSignedMediaUrl'
 import { useState } from 'react'
 import { Check, CheckCheck, Clock, FileText, AlertTriangle } from 'lucide-react'
 import type { Message, MsgContentType } from './types'
@@ -71,13 +72,23 @@ interface MediaContentProps {
 
 function MediaContent({
   contentType,
-  mediaUrl,
+  mediaUrl: storedMediaUrl,
   mediaCaption,
   textBody,
   isAgent,
 }: MediaContentProps) {
   const [imgLoaded, setImgLoaded] = useState(false)
   const [imgError, setImgError] = useState(false)
+  // Private bucket: stored references are turned into short-lived signed URLs.
+  const { url: mediaUrl, loading: mediaLoading } = useSignedMediaUrl(storedMediaUrl)
+
+  if (storedMediaUrl && mediaLoading) {
+    return (
+      <div className="flex h-24 w-full animate-pulse items-center justify-center rounded-xl bg-zinc-100">
+        <span className="text-xs text-muted">جاري التحميل…</span>
+      </div>
+    )
+  }
 
   // Guard: no URL → always show unavailable
   if (!mediaUrl) {

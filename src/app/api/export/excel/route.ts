@@ -12,6 +12,15 @@ export async function POST(req: Request) {
     return new NextResponse('Unauthorized', { status: 401 })
   }
 
+  // Same permission the leads page uses for the export button.
+  const [{ data: canExport }, { data: role }] = await Promise.all([
+    (supabase.rpc as any)('has_permission', { req_permission: 'export_excel' }),
+    (supabase.rpc as any)('current_user_role'),
+  ])
+  if (!canExport && role !== 'ADMIN') {
+    return new NextResponse('Forbidden', { status: 403 })
+  }
+
   let leads: any[] = []
   try {
     const body = await req.json()

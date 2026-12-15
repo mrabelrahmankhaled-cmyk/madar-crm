@@ -1,5 +1,6 @@
 'use client'
 
+import { safeInternalLink } from '@/lib/notifications/links'
 import { useEffect, useState, useRef } from 'react'
 import { useRouter } from 'next/navigation'
 import { Bell, Check, ExternalLink } from 'lucide-react'
@@ -89,9 +90,11 @@ export default function NotificationBell({ userId }: NotificationBellProps) {
       await markAsRead(notif.id)
     }
 
-    if (notif.link_url) {
+    // Only internal paths: older rows may hold a link that was never validated.
+    const target = safeInternalLink(notif.link_url)
+    if (target) {
       setIsOpen(false)
-      router.push(notif.link_url)
+      router.push(target)
     }
   }
 
@@ -178,7 +181,7 @@ export default function NotificationBell({ userId }: NotificationBellProps) {
                           {formatTime(notif.created_at)}
                         </p>
                       </div>
-                      {notif.link_url && (
+                      {safeInternalLink(notif.link_url) && (
                         <div className="mt-1 text-zinc-500">
                           <ExternalLink size={14} />
                         </div>

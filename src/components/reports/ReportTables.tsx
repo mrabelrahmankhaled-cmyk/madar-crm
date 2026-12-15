@@ -114,7 +114,7 @@ export function StatusChangesView({ data }: { data: any }) {
               {data.recent.map((r: any, i: number) => (
                 <tr key={i}>
                   <td className={`${td} text-muted`}>{when(r.created_at)}</td>
-                  <td className={td}>{r.lead_id ? <Link href={`/leads/${r.lead_id}`} className="text-primary-ink hover:underline">{r.lead_name ?? '—'}</Link> : r.lead_name ?? '—'}</td>
+                  <td className={td}>{r.lead_id ? <Link prefetch={false} href={`/leads/${r.lead_id}`} className="text-primary-ink hover:underline">{r.lead_name ?? '—'}</Link> : r.lead_name ?? '—'}</td>
                   <td className={td}>{r.from_status ?? '—'} ← {r.to_status ?? '—'}</td>
                   <td className={td}>{r.changed_by_name ?? '—'}</td>
                 </tr>
@@ -139,7 +139,7 @@ export function TimelineView({ data }: { data: any }) {
             <tr key={i}>
               <td className={`${td} text-muted`}>{when(e.at)}</td>
               <td className={td}>{EVENT[e.type] ?? e.type}</td>
-              <td className={td}>{e.lead_id ? <Link href={`/leads/${e.lead_id}`} className="text-primary-ink hover:underline">{e.lead_name ?? '—'}</Link> : e.lead_name ?? '—'}</td>
+              <td className={td}>{e.lead_id ? <Link prefetch={false} href={`/leads/${e.lead_id}`} className="text-primary-ink hover:underline">{e.lead_name ?? '—'}</Link> : e.lead_name ?? '—'}</td>
               <td className="max-w-[28rem] px-3 py-2 text-sm text-ink">{[CALL[e.detail] ?? e.detail, e.extra].filter(Boolean).join(' — ') || '—'}</td>
             </tr>
           ))}
@@ -164,7 +164,7 @@ export function StaleLeadsTable({ data }: { data: any }) {
           <tbody className="divide-y divide-line">
             {rows.map((r) => (
               <tr key={r.lead_id}>
-                <td className={td}><Link href={`/leads/${r.lead_id}`} className="text-primary-ink hover:underline">{r.lead_name}</Link></td>
+                <td className={td}><Link prefetch={false} href={`/leads/${r.lead_id}`} className="text-primary-ink hover:underline">{r.lead_name}</Link></td>
                 <td className={td}>{r.lead_status ?? '—'}</td>
                 <td className={td}>{r.owner ?? '—'}</td>
                 <td className={td}>{r.interest ? <span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${INTEREST[r.interest]?.cls}`}>{INTEREST[r.interest]?.label}</span> : '—'}</td>

@@ -24,6 +24,14 @@ export async function POST(request: NextRequest) {
       }
       throw e;
     }
+    // Sending from a company WhatsApp Cloud API number: WhatsApp admins only
+    // (legacy ADMIN role or the manage_whatsapp permission). The lead itself is
+    // still read below through the user's RLS client (their scope only).
+    const { data: isWaAdmin } = await (ctx.supabase as any).rpc('is_wa_super_admin');
+    if (isWaAdmin !== true) {
+      return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
+    }
+
     const supabaseAdmin = ctx.admin as any;
 
     // 1. Fetch WA Account to get the Meta account ID and access token

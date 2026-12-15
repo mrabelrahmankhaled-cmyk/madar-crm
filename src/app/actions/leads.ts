@@ -4,7 +4,7 @@ import { revalidatePath } from 'next/cache'
 import { z } from 'zod'
 import { createClient } from '@/lib/supabase/server'
 import type { AppRole, CustomData, Json } from '@/types/database'
-import { createNotification } from './notifications'
+import { createNotification } from '@/lib/notifications/server'
 import { normalizePhoneNumber } from '@/lib/utils/phone'
 import { getTenantAdmin } from '@/lib/supabase/tenant'
 
@@ -100,6 +100,14 @@ export async function createLead(
   const caller = await getCallerProfile()
   if (!caller) return { success: false, error: 'Unauthorized: please log in.' }
 
+  // The insert below uses the service role, so the permission is checked here
+  // (same rule the leads page uses to show the "new lead" button).
+  const permClient = createClient()
+  const { data: canAdd } = await (permClient.rpc as any)('has_permission', { req_permission: 'add_clients' })
+  if (!canAdd && caller.role !== 'ADMIN') {
+    return { success: false, error: 'Forbidden: you do not have permission to add leads.' }
+  }
+
   // ── 3. Build custom_data JSONB — strip empty strings → null ───────────────
   const cleanCustomData: CustomData = {}
   for (const [key, value] of Object.entries(customData)) {
@@ -116,8 +124,20 @@ export async function createLead(
   let finalOwnerId = caller.userId
   if (
     parsed.data.owner_id &&
+    parsed.data.owner_id !== caller.userId &&
     canTransfer
   ) {
+    // Only an employee the caller may assign leads to (their transfer scope,
+    // which is always inside their own workspace).
+    const { data: allowed } = await (supabase.rpc as any)('get_transfer_users_in_my_scope', { p_user_id: caller.userId })
+    const allowedIds = new Set(
+      (Array.isArray(allowed) ? allowed : []).map((r: any) =>
+        typeof r === 'string' ? r : r?.get_transfer_users_in_my_scope ?? Object.values(r ?? {})[0],
+      ),
+    )
+    if (!allowedIds.has(parsed.data.owner_id)) {
+      return { success: false, error: 'Forbidden: you cannot assign leads to this employee.' }
+    }
     finalOwnerId = parsed.data.owner_id
   }
 
@@ -201,6 +221,29 @@ export async function updateLeadStatus(
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
+//  Scope guard for service-role writes
+// ─────────────────────────────────────────────────────────────────────────────
+
+/**
+ * True when every id is visible to the caller through their own RLS client,
+ * i.e. inside their workspace AND their data scope (team / branch / own).
+ * Soft-deleted leads stay visible to RLS, so this also covers the recycle bin.
+ * Must run before any service-role write that targets leads by id.
+ */
+async function allLeadsInCallerScope(supabase: any, leadIds: string[]): Promise<boolean> {
+  const ids = Array.from(new Set(leadIds.filter((id) => typeof id === 'string' && id.length > 0)))
+  if (ids.length === 0) return false
+  for (let i = 0; i < ids.length; i += 200) {
+    const chunk = ids.slice(i, i + 200)
+    const { data, error } = await supabase.from('leads').select('id').in('id', chunk)
+    if (error || !data || data.length !== chunk.length) return false
+  }
+  return true
+}
+
+const OUT_OF_SCOPE = 'Forbidden: you cannot change leads outside of your allowed scope.'
+
+// ─────────────────────────────────────────────────────────────────────────────
 //  Soft Delete Lead
 // ─────────────────────────────────────────────────────────────────────────────
 
@@ -213,6 +256,9 @@ export async function deleteLead(leadId: string): Promise<LeadActionResult> {
   const { data: canDelete } = await (supabase.rpc as any)('has_permission', { req_permission: 'delete_clients' })
   if (!canDelete) {
     return { success: false, error: 'Forbidden: insufficient permissions to delete leads.' }
+  }
+  if (!(await allLeadsInCallerScope(supabase, [leadId]))) {
+    return { success: false, error: OUT_OF_SCOPE }
   }
 
   const adminClient = (await getTenantAdmin()).admin as any
@@ -257,16 +303,7 @@ export async function massDeleteLeads(leadIds: string[]): Promise<LeadActionResu
 
   // Verify ownership: users can only delete leads within their scope (which RLS implicitly returns)
   // By querying the leads they want to delete, RLS automatically filters out any they can't access.
-  const { data: verifyData, error: verifyErr } = await supabase
-    .from('leads')
-    .select('id')
-    .in('id', leadIds)
-
-  if (verifyErr || !verifyData) {
-    return { success: false, error: 'Failed to verify lead ownership.' }
-  }
-
-  if (verifyData.length !== leadIds.length) {
+  if (!(await allLeadsInCallerScope(supabase, leadIds))) {
     return { success: false, error: 'Forbidden: you cannot delete leads outside of your allowed scope.' }
   }
 
@@ -326,8 +363,9 @@ export async function restoreLead(leadId: string): Promise<LeadActionResult> {
   const supabase = createClient()
   const { data: canRestore } = await (supabase.rpc as any)('has_permission', { req_permission: 'delete_clients' })
   if (!canRestore) return { success: false, error: 'Forbidden' }
+  if (!(await allLeadsInCallerScope(supabase, [leadId]))) return { success: false, error: OUT_OF_SCOPE }
 
-  // Use Service Role to bypass RLS since the row is currently hidden by RLS
+  // Service role: restoring (deleted_at -> NULL) is not allowed by the RLS update check
   const adminClient = (await getTenantAdmin()).admin as any
 
   const { error } = await adminClient
@@ -356,6 +394,7 @@ export async function massRestoreLeads(leadIds: string[]): Promise<LeadActionRes
   if (!leadIds || leadIds.length === 0) {
     return { success: false, error: 'No leads selected for restore.' }
   }
+  if (!(await allLeadsInCallerScope(supabase, leadIds))) return { success: false, error: OUT_OF_SCOPE }
 
   const adminClient = (await getTenantAdmin()).admin as any
 
@@ -399,6 +438,7 @@ export async function permanentDeleteLead(leadId: string): Promise<LeadActionRes
   const supabase = createClient()
   const { data: canDelete } = await (supabase.rpc as any)('has_permission', { req_permission: 'delete_clients' })
   if (!canDelete) return { success: false, error: 'Forbidden' }
+  if (!(await allLeadsInCallerScope(supabase, [leadId]))) return { success: false, error: OUT_OF_SCOPE }
 
   const adminClient = (await getTenantAdmin()).admin as any
 
@@ -427,6 +467,7 @@ export async function massPermanentDeleteLeads(leadIds: string[]): Promise<LeadA
   if (!leadIds || leadIds.length === 0) {
     return { success: false, error: 'No leads selected for permanent deletion.' }
   }
+  if (!(await allLeadsInCallerScope(supabase, leadIds))) return { success: false, error: OUT_OF_SCOPE }
 
   const adminClient = (await getTenantAdmin()).admin as any
 

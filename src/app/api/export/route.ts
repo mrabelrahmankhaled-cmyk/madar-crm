@@ -10,6 +10,15 @@ export async function GET() {
     return new NextResponse('Unauthorized', { status: 401 })
   }
 
+  // Same permission the leads page uses for the export button.
+  const [{ data: canExport }, { data: role }] = await Promise.all([
+    (supabase.rpc as any)('has_permission', { req_permission: 'export_excel' }),
+    (supabase.rpc as any)('current_user_role'),
+  ])
+  if (!canExport && role !== 'ADMIN') {
+    return new NextResponse('Forbidden', { status: 403 })
+  }
+
   // Fetch leads. RLS will automatically apply and filter what the user can see!
   const { data: leads, error } = await (supabase
     .from('leads')

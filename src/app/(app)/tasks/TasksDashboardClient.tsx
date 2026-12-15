@@ -149,7 +149,7 @@ function TaskCard({ task, variant, onComplete, isCompleting }: TaskCardProps) {
         {/* Lead info row */}
         {task.lead && (
           <div className="flex flex-wrap items-center gap-2">
-            <Link
+            <Link prefetch={false}
               href={`/leads/${task.lead.id}`}
               className="inline-flex items-center gap-1 rounded-lg bg-zinc-50 px-2.5 py-1 text-xs font-semibold text-zinc-700 ring-1 ring-line transition hover:bg-zinc-100 hover:text-primary-ink hover:ring-primary/20"
             >

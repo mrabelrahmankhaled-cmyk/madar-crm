@@ -238,7 +238,34 @@ update public.tenants set status = 'cancelled' where name in ('Test Co', 'Test C
 
 `/privacy`, `/terms` and `/data-deletion` are public (no sign-in) and linked from the login and signup pages. They are **templates**: set `NEXT_PUBLIC_SUPPORT_EMAIL` and `NEXT_PUBLIC_COMPANY_LEGAL_NAME`, replace `[الدولة]/[المدينة]` / `[Country]/[City]` in `src/app/terms/page.tsx`, and have a lawyer review them before relying on them. Meta's app review asks for the Privacy Policy URL and the Data Deletion Instructions URL.
 
+## 7e. WhatsApp media bucket (private, per workspace)
+
+Migration `20260107000001_private_whatsapp_media.sql` makes the `whatsapp_media` bucket **private** and lets a signed-in user read / upload only inside `<their tenant_id>/...`. The inbox shows media through short-lived signed URLs.
+
+**Before pushing**, check the bucket in the SQL Editor (files outside a workspace folder become unreadable for users after the migration):
+
+```sql
+SELECT count(*) AS total,
+       count(*) FILTER (WHERE coalesce((storage.foldername(name))[1], '') !~ '^[0-9a-f-]{36}$') AS outside_workspace_folders
+FROM storage.objects WHERE bucket_id = 'whatsapp_media';
+```
+
+Expected on the SaaS project: `0 | 0`. If not, stop and review those files first.
+
+**After** `npx supabase db push --remote`:
+
+```sql
+SELECT public FROM storage.buckets WHERE id = 'whatsapp_media';          -- false
+SELECT policyname, cmd FROM pg_policies
+WHERE schemaname = 'storage' AND tablename = 'objects' AND policyname LIKE 'whatsapp_media%';
+-- whatsapp_media: read own workspace      | SELECT
+-- whatsapp_media: upload to own workspace | INSERT
+```
+
+Note for the WhatsApp go-live step: `whatsapp-service` must also store inbound files under `<tenant_id>/inbound/...`.
+
 ## 8. After go-live
+
 
 - [ ] Supabase → **Database → Backups**: confirm daily backups (Pro plan) before taking real customers' data.
 - [ ] Supabase → **Advisors** (Security & Performance): review any warnings.

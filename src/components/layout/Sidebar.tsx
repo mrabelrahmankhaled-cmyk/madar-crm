@@ -170,7 +170,10 @@ export default function Sidebar({
               <li key={item.href}>
                 <Link
                   href={item.href}
-                  prefetch={true}
+                  // No background prefetch: every app page is rendered per request
+                  // with its own DB queries, so prefetching the whole sidebar meant
+                  // rendering ~9 pages on every load. A click shows loading.tsx at once.
+                  prefetch={false}
                   aria-current={isActive ? 'page' : undefined}
                   className={[
                     'group relative flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition-all duration-150',
@@ -238,6 +241,7 @@ export default function Sidebar({
 
           return (
             <Link
+              prefetch={false}
               key={item.href}
               href={item.href}
               className="relative flex flex-col items-center justify-center gap-1.5 px-3 py-1 transition-colors"

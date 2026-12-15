@@ -2,7 +2,6 @@
 
 import { createClient } from '@/lib/supabase/server'
 import { revalidatePath } from 'next/cache'
-import { getTenantAdmin } from '@/lib/supabase/tenant'
 
 export interface NotificationRecord {
   id: string
@@ -84,32 +83,5 @@ export async function markAllAsRead(): Promise<NotificationActionResult> {
   return { success: true, data: undefined }
 }
 
-/**
- * Internal helper to create a notification.
- * Uses service role to bypass RLS so system can insert for any user.
- */
-export async function createNotification(
-  userId: string,
-  title: string,
-  message: string,
-  type: string,
-  linkUrl?: string
-): Promise<NotificationActionResult> {
-  // Use service role to insert notification for another user
-  const supabase = (await getTenantAdmin()).admin as any
-
-  const { error } = await supabase.from('notifications').insert({
-    user_id: userId,
-    title,
-    message,
-    type,
-    link_url: linkUrl || null,
-  })
-
-  if (error) {
-    console.error('[createNotification]', error)
-    return { success: false, error: 'Failed to create notification' }
-  }
-
-  return { success: true, data: undefined }
-}
+// createNotification moved to '@/lib/notifications/server' (server-only):
+// as an export of this 'use server' file it was callable from the browser.
