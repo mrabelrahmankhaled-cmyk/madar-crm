@@ -252,3 +252,18 @@ export async function tenantForMetaPhoneNumberId(phoneNumberId: string): Promise
     .maybeSingle()
   return wa?.tenant_id ?? null
 }
+
+/**
+ * Resolve the tenant of a WhatsApp number by its phone_accounts id (the id in
+ * /api/webhook/whatsapp/<id>). Deleted numbers resolve to null.
+ */
+export async function tenantForPhoneAccountId(phoneAccountId: string): Promise<string | null> {
+  if (!UUID_RE.test(phoneAccountId)) return null
+  const { data } = await (rawServiceClient() as any)
+    .from('phone_accounts')
+    .select('tenant_id')
+    .eq('id', phoneAccountId)
+    .eq('is_deleted', false)
+    .maybeSingle()
+  return data?.tenant_id ?? null
+}

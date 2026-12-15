@@ -1,34 +1,36 @@
-import { createClient } from '@/lib/supabase/server'
 import { redirect } from 'next/navigation'
-import WhatsAppNumbersClient from './WhatsAppNumbersClient'
+import { getTenantAdmin, TenantAccessError } from '@/lib/supabase/tenant'
+import { isCredentialsKeyConfigured } from '@/lib/whatsapp/credentials'
+import { loadWhatsAppNumbers } from '@/lib/whatsapp/numbers'
+import MetaNumbersClient from './MetaNumbersClient'
 
 /**
- * Server Component — /settings/whatsapp
- *
- * Responsibilities:
- *  1. Auth guard (redirects to /login if unauthenticated)
- *  2. Initial data fetch of phone_accounts from Supabase
- *  3. Passes data to the Client Component for interactivity
+ * /settings/whatsapp: WhatsApp Cloud API numbers of the workspace (self-serve).
+ * WhatsApp admins only. Secrets never reach the browser (hints only).
  */
+export const dynamic = 'force-dynamic'
+
 export default async function WhatsAppNumbersPage() {
-  const supabase = createClient()
-
-  const {
-    data: { user },
-  } = await supabase.auth.getUser()
-
-  if (!user) redirect('/login')
-
-  // Fetch all non-deleted phone accounts, ordered by creation date
-  const { data: phoneAccounts, error } = await (supabase as any)
-    .from('phone_accounts')
-    .select('id, phone_number, display_name, department, status, last_synced_at, created_at')
-    .eq('is_deleted', false)
-    .order('created_at', { ascending: false })
-
-  if (error) {
-    console.error('[WhatsAppNumbersPage] Error fetching phone_accounts:', error.message)
+  let ctx
+  try {
+    ctx = await getTenantAdmin()
+  } catch (e) {
+    if (e instanceof TenantAccessError) redirect('/login')
+    throw e
   }
 
-  return <WhatsAppNumbersClient initialAccounts={phoneAccounts ?? []} />
+  const { data: isWaAdmin } = await (ctx.supabase as any).rpc('is_wa_super_admin')
+  if (isWaAdmin !== true) {
+    return (
+      <div className="min-h-screen bg-canvas p-6 sm:p-8" dir="rtl">
+        <div className="mx-auto max-w-3xl rounded-2xl border border-line bg-surface p-8 text-center">
+          <h1 className="text-lg font-bold text-ink">أرقام واتساب</h1>
+          <p className="mt-2 text-sm text-muted">إدارة أرقام واتساب متاحة لمسؤولي واتساب في الشركة فقط.</p>
+        </div>
+      </div>
+    )
+  }
+
+  const numbers = await loadWhatsAppNumbers(ctx.admin)
+  return <MetaNumbersClient initialNumbers={numbers} keyConfigured={isCredentialsKeyConfigured()} />
 }

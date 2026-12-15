@@ -332,6 +332,21 @@ SELECT action, user_name, created_at FROM sys_audit_logs
 WHERE table_name = 'leads' ORDER BY created_at DESC LIMIT 3;   -- newest CREATE shows your name, not 'system'
 ```
 
+## 7j. WhatsApp Cloud API numbers, self-serve (W1)
+
+Migration `20260111000001_whatsapp_meta_credentials.sql`. **Push it before the code** (the settings page reads the new columns).
+
+1. Generate the encryption key **once** (PowerShell or any terminal with Node):
+   ```
+   node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"
+   ```
+2. Add it as `WA_CREDENTIALS_KEY` in `.env.local` and in Vercel (Production + Preview), then redeploy. Use the **same value** everywhere that shares this database: a different key makes saved numbers unreadable (they must be re-entered). Without it the page shows a warning and nothing can be saved (fail closed).
+3. Optional: `META_GRAPH_VERSION` (default `v26.0`).
+
+Each workspace enters its own Phone Number ID, WABA ID, permanent System User token and App Secret in **Settings → WhatsApp**. Token, app secret and webhook verify token are encrypted (AES-256-GCM) in `phone_account_credentials`, which signed-in users cannot read at all; the page shows hints only (`EAA•••9x2a`). Each number has its own webhook URL `/api/webhook/whatsapp/<id>`. "Test & activate" checks the data with Meta and subscribes the app (with the callback URL when Meta allows it).
+
+W1 stores and verifies numbers only: incoming messages are acknowledged but not saved until W2, so don't connect a number that customers already use.
+
 ## 8. After go-live
 
 
