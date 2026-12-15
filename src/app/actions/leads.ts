@@ -171,17 +171,6 @@ export async function createLead(
 
   if (!inserted) return { success: false, error: 'Insert returned no data.' }
 
-  // Fix: Since we used adminClient, the Postgres trigger recorded user_id as NULL 
-  // We must explicitly set it to the caller's ID for the CREATE action.
-  const timeWindow = new Date(Date.now() - 120000).toISOString()
-  await adminClient
-    .from('sys_audit_logs')
-    .update({ user_id: caller.userId, user_name: caller.fullName })
-    .eq('record_id', inserted.id)
-    .eq('table_name', 'leads')
-    .eq('action', 'CREATE')
-    .gte('created_at', timeWindow)
-
   revalidatePath('/leads')
   return { success: true, data: { id: inserted.id } }
 }
@@ -272,15 +261,6 @@ export async function deleteLead(leadId: string): Promise<LeadActionResult> {
 
   if (error) return { success: false, error: error.message }
 
-  const timeWindow = new Date(Date.now() - 120000).toISOString()
-  await adminClient
-    .from('sys_audit_logs')
-    .update({ user_id: caller.userId, user_name: caller.fullName })
-    .eq('record_id', leadId)
-    .eq('table_name', 'leads')
-    .eq('action', 'UPDATE')
-    .gte('created_at', timeWindow)
-
   revalidatePath('/leads')
   return { success: true, data: undefined }
 }
@@ -326,17 +306,6 @@ export async function massDeleteLeads(leadIds: string[]): Promise<LeadActionResu
   }
 
   const deletedCount = updatedRows?.length ?? 0
-
-  if (leadIds && leadIds.length > 0) {
-    const timeWindow = new Date(Date.now() - 120000).toISOString()
-    await adminClient
-      .from('sys_audit_logs')
-      .update({ user_id: caller.userId, user_name: caller.fullName })
-      .in('record_id', leadIds)
-      .eq('table_name', 'leads')
-      .eq('action', 'UPDATE')
-      .gte('created_at', timeWindow)
-  }
 
   const { logAuditAction } = await import('@/lib/utils/audit')
   await logAuditAction({
@@ -586,21 +555,6 @@ export async function massTransferLeads(
     return { success: false, error: updateErr.message ?? 'Failed to transfer leads.' }
   }
 
-  // Fix: Since we used adminClient, the Postgres trigger recorded user_id as NULL 
-  // We must explicitly set it to the caller's ID.
-  const updatedIds = leadIds;
-
-  if (updatedIds && updatedIds.length > 0) {
-    const timeWindow = new Date(Date.now() - 120000).toISOString()
-    await adminClient
-      .from('sys_audit_logs')
-      .update({ user_id: caller.userId, user_name: caller.fullName })
-      .in('record_id', updatedIds)
-      .eq('table_name', 'leads')
-      .eq('action', 'UPDATE')
-      .gte('created_at', timeWindow)
-  }
-
   const transferredCount = leadIds.length
 
   // ── 5. Log the transfer to the app-level audit_logs ───────────────────────
@@ -682,17 +636,6 @@ export async function transferAllLeadsFromTo(
   const count = data?.length || 0
 
   if (count > 0) {
-    // Fix: explicitly set user_id for the Postgres trigger generated logs
-    const timeWindow = new Date(Date.now() - 120000).toISOString()
-    const updatedIds = data.map((d: { id: string }) => d.id)
-    await adminClient
-      .from('sys_audit_logs')
-      .update({ user_id: caller.userId, user_name: caller.fullName })
-      .in('record_id', updatedIds)
-      .eq('table_name', 'leads')
-      .eq('action', 'UPDATE')
-      .gte('created_at', timeWindow)
-
     // Log audit action
     const { logAuditAction } = await import('@/lib/utils/audit')
     await logAuditAction({

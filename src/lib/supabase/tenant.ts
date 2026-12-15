@@ -20,11 +20,30 @@ import { createClient } from '@/lib/supabase/server'
  * The returned client automatically:
  *   - adds `.eq('tenant_id', tenantId)` to every select / update / delete,
  *   - stamps `tenant_id` on every insert / upsert,
- *   - restricts auth.admin user management to members of the tenant.
+ *   - restricts auth.admin user management to members of the tenant,
+ *   - allows only the tenant-scoped service RPCs (SERVICE_RPCS), with
+ *     `p_tenant` forced to this tenant; every other .rpc() throws,
+ *   - blocks .storage, .schema() and .channel(), which have no tenant filter
+ *     (use the signed-in user's RLS client for those),
+ *   - sends `x-madar-actor: <user id>` when acting for a signed-in user, so the
+ *     sys_audit_logs trigger records who made the change (migration
+ *     20260110000001).
  */
 
 /** Tables without a tenant_id column (global catalogues). */
 const GLOBAL_TABLES = new Set(['permissions', 'tenants'])
+
+/**
+ * Service-only RPCs that take the workspace as `p_tenant`. The tenant admin
+ * client always passes its own tenant. Any other RPC must go through the
+ * signed-in user's RLS client.
+ */
+const SERVICE_RPCS = new Set(['mgr_daily_snapshot_service', 'ai_consume_for_tenant'])
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+
+/** Header read by public.audit_actor() (service-role requests only). */
+const ACTOR_HEADER = 'x-madar-actor'
 
 export class TenantAccessError extends Error {
   constructor(message = 'Not signed in or no active workspace') {
@@ -33,16 +52,27 @@ export class TenantAccessError extends Error {
   }
 }
 
-function rawServiceClient(): SupabaseClient<Database> {
+function rawServiceClient(actorId?: string | null): SupabaseClient<Database> {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL
   const key = process.env.SUPABASE_SERVICE_ROLE_KEY
   if (!url || !key) throw new Error('Missing NEXT_PUBLIC_SUPABASE_URL or SUPABASE_SERVICE_ROLE_KEY')
   return createSupabaseClient<Database>(url, key, {
     auth: { autoRefreshToken: false, persistSession: false },
-    // Never let Next's data cache serve service-role reads (cron / webhooks
-    // must always see the current rows).
-    global: { fetch: (input: any, init?: any) => fetch(input, { ...init, cache: 'no-store' }) },
+    global: {
+      headers: actorId && UUID_RE.test(actorId) ? { [ACTOR_HEADER]: actorId } : {},
+      // Never let Next's data cache serve service-role reads (cron / webhooks
+      // must always see the current rows).
+      fetch: (input: any, init?: any) => fetch(input, { ...init, cache: 'no-store' }),
+    },
   })
+}
+
+/** Object whose every use throws: for client features with no tenant filter. */
+function blocked(feature: string): any {
+  const fail = () => {
+    throw new TenantAccessError(`${feature} is not available on the tenant admin client; use the signed-in user's client`)
+  }
+  return new Proxy(fail, { get: fail, apply: fail })
 }
 
 function stampTenant<T>(values: T, tenantId: string): T {
@@ -62,9 +92,22 @@ function withoutTenant<T>(values: T): T {
 /**
  * Service-role client locked to one tenant. See file header.
  */
-export function createTenantAdminClient(tenantId: string): SupabaseClient<Database> {
+export function createTenantAdminClient(
+  tenantId: string,
+  opts: { actorId?: string | null } = {},
+): SupabaseClient<Database> {
   if (!tenantId) throw new TenantAccessError('tenantId is required')
-  const client = rawServiceClient()
+  const client = rawServiceClient(opts.actorId)
+
+  const scopedRpc = (fn: string, args?: Record<string, unknown>, rpcOpts?: any) => {
+    if (!SERVICE_RPCS.has(fn)) {
+      throw new TenantAccessError(`rpc('${fn}') is not allowed on the tenant admin client; use the signed-in user's client`)
+    }
+    if (args && 'p_tenant' in args && args.p_tenant !== tenantId) {
+      throw new TenantAccessError(`rpc('${fn}') called for another workspace`)
+    }
+    return (client as any).rpc(fn, { ...(args || {}), p_tenant: tenantId }, rpcOpts)
+  }
 
   const scopedFrom = (table: string) => {
     const qb: any = (client as any).from(table)
@@ -87,11 +130,6 @@ export function createTenantAdminClient(tenantId: string): SupabaseClient<Databa
       .eq('tenant_id', tenantId)
       .maybeSingle()
     if (!data) throw new TenantAccessError('User does not belong to this workspace')
-  }
-
-  const memberIds = async (): Promise<Set<string>> => {
-    const { data } = await (client as any).from('profiles').select('id').eq('tenant_id', tenantId)
-    return new Set((data || []).map((r: { id: string }) => r.id))
   }
 
   const realAdmin = client.auth.admin
@@ -117,21 +155,24 @@ export function createTenantAdminClient(tenantId: string): SupabaseClient<Databa
       await assertMember(userId)
       return realAdmin.getUserById(userId)
     },
-    /** Lists ONLY the users of this tenant (pages through all auth users). */
+    /**
+     * Lists ONLY the users of this tenant, in one query
+     * (public.tenant_auth_users, service role only). Same shape as
+     * auth.admin.listUsers(): { data: { users }, error }.
+     */
     listUsers: async (params?: { page?: number; perPage?: number }) => {
-      const ids = await memberIds()
-      const users: any[] = []
-      let page = 1
-      // eslint-disable-next-line no-constant-condition
-      while (true) {
-        const { data, error } = await realAdmin.listUsers({ page, perPage: 1000 })
-        if (error) return { data: { users: [] as any[] }, error }
-        const batch = Array.isArray(data?.users) ? data.users : []
-        users.push(...batch.filter((u) => ids.has(u.id)))
-        if (batch.length < 1000) break
-        page += 1
-      }
       void params
+      const { data, error } = await (client as any).rpc('tenant_auth_users', { p_tenant: tenantId })
+      if (error) return { data: { users: [] as any[] }, error }
+      const users = ((data ?? []) as any[]).map((u) => ({
+        id: u.id as string,
+        email: (u.email ?? undefined) as string | undefined,
+        created_at: u.created_at as string,
+        last_sign_in_at: (u.last_sign_in_at ?? undefined) as string | undefined,
+        banned_until: (u.banned_until ?? undefined) as string | undefined,
+        user_metadata: (u.user_metadata ?? {}) as Record<string, any>,
+        app_metadata: (u.app_metadata ?? {}) as Record<string, any>,
+      }))
       return { data: { users }, error: null }
     },
   }
@@ -139,6 +180,10 @@ export function createTenantAdminClient(tenantId: string): SupabaseClient<Databa
   return new Proxy(client as any, {
     get(target, prop, receiver) {
       if (prop === 'from') return scopedFrom
+      if (prop === 'rpc') return scopedRpc
+      if (prop === 'storage') return blocked('storage')
+      if (prop === 'schema') return blocked('schema()')
+      if (prop === 'channel') return blocked('channel()')
       if (prop === 'auth') return { ...target.auth, admin: scopedAuthAdmin }
       if (prop === 'tenantId') return tenantId
       return Reflect.get(target, prop, receiver)
@@ -179,10 +224,13 @@ export const getTenantContext = cache(async function getTenantContext(): Promise
   return { user: { id: user.id, email: user.email }, tenantId: tenantId as string, supabase }
 })
 
-/** Signed-in user's context plus a service-role client locked to their tenant. */
+/**
+ * Signed-in user's context plus a service-role client locked to their tenant.
+ * Writes made with it are attributed to the signed-in user in sys_audit_logs.
+ */
 export async function getTenantAdmin() {
   const ctx = await getTenantContext()
-  return { ...ctx, admin: createTenantAdminClient(ctx.tenantId) }
+  return { ...ctx, admin: createTenantAdminClient(ctx.tenantId, { actorId: ctx.user.id }) }
 }
 
 /**

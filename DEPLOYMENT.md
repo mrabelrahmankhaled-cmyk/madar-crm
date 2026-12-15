@@ -316,6 +316,22 @@ Backup (`/settings/backup`): the file is streamed and paginated; it ends with `"
 * The old Groq chat assistant was removed (`/api/chat`). `GROQ_API_KEY` can be deleted from Vercel.
 * After pulling: run `npm install` (packages `xlsx`, `ai`, `@ai-sdk/groq`, `@ai-sdk/google` were removed).
 
+## 7i. Team scope on notes/tasks/calls, tenant user list, audit actor
+
+Migration `20260110000001_scope_rls_tenant_users_audit_actor.sql`. **Push it before the code.**
+
+* Notes, tasks and call logs follow the same scope as leads: a team leader sees only their team's records (before: every sales rep's in the company). Branch / country managers see their branch / country; roles with "view all clients" or scope ALL see the whole workspace.
+* `tenant_auth_users(p_tenant)` (service role only) returns the auth users of one workspace. The team page and lead import use it instead of listing every user of the platform.
+* Service-role writes made for a signed-in user send the header `x-madar-actor`; the audit trigger records that user in `sys_audit_logs` at insert time (the old "fix the last 2 minutes" update is gone). Cron and webhooks stay `system`.
+* The tenant admin client only allows `mgr_daily_snapshot_service` and `ai_consume_for_tenant` RPCs (always for its own workspace) and blocks `.storage`, `.schema()` and `.channel()`.
+
+After deploying, add a test lead from **Leads → Add**, then:
+
+```sql
+SELECT action, user_name, created_at FROM sys_audit_logs
+WHERE table_name = 'leads' ORDER BY created_at DESC LIMIT 3;   -- newest CREATE shows your name, not 'system'
+```
+
 ## 8. After go-live
 
 
