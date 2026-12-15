@@ -36,14 +36,20 @@ export default async function LeadsPage({
   const user = { id: ctx.userId }
   const profile = ctx.profile
 
-  // Independent lookups in parallel: the hide-rejected setting and the field config.
-  const [{ data: settingData }, rawFields] = await Promise.all([
+  // Independent lookups in parallel: the hide-rejected setting, the field
+  // config and (when filtering by team) the team's members.
+  const teamIdParam = typeof searchParams.adv_team_id === 'string' ? searchParams.adv_team_id : ''
+  const [{ data: settingData }, rawFields, teamMemberIds] = await Promise.all([
     (supabase as any)
       .from('system_settings')
       .select('value')
       .eq('key', 'hide_rejected_leads')
       .maybeSingle(),
     getCachedSystemFields('LEADS', ctx.tenantId),
+    teamIdParam
+      ? supabase.from('profiles').select('id').eq('team_id', teamIdParam)
+          .then(({ data }: any) => ((data || []) as Array<{ id: string }>).map((p) => p.id))
+      : Promise.resolve(null as string[] | null),
   ])
   const hideRejectedLeads = settingData?.value === true
   
@@ -60,17 +66,6 @@ export default async function LeadsPage({
 
   const from = (page - 1) * PAGE_SIZE
   const to = from + PAGE_SIZE - 1
-
-  // ── Resolve Team Filter if present ──────────────────────────────────────
-  const teamIdParam = typeof searchParams.adv_team_id === 'string' ? searchParams.adv_team_id : ''
-  let teamMemberIds: string[] | null = null
-  if (teamIdParam) {
-    const { data: teamProfiles } = await supabase
-      .from('profiles')
-      .select('id')
-      .eq('team_id', teamIdParam)
-    teamMemberIds = (teamProfiles || []).map((p: any) => p.id)
-  }
 
   // ── Query Builder Helper ───────────────────────────────────────────────────
   // We extract this to reuse it for the main query and the status counts query.
@@ -215,11 +210,15 @@ export default async function LeadsPage({
     .order('full_name', { ascending: true })
 
   // ── Unread count query ───────────────────────────────────────────────────
-  const unreadPromise = applyFilters(
-    supabase.from('leads').select('id', { count: 'exact', head: true }),
-    false, // don't skip status
-    true   // skip unread filter
-  ).eq('is_read', false)
+  // With the "unread only" filter on, the unread count IS the list total:
+  // reuse it instead of counting the same rows twice.
+  const unreadPromise = unreadOnly
+    ? Promise.resolve(null)
+    : applyFilters(
+        supabase.from('leads').select('id', { count: 'exact', head: true }),
+        false, // don't skip status
+        true   // skip unread filter
+      ).eq('is_read', false)
 
   // ── Final data fetch: leads + profiles + unread + status counts + teams (parallel) ──
   const [
@@ -240,6 +239,7 @@ export default async function LeadsPage({
 
   const rawLeads: LeadWithOwner[] = (chunk as LeadWithOwner[]) || []
   const totalLeads = count || 0
+  const unreadCount = unreadOnly ? totalLeads : ((unreadRes as any)?.count || 0)
   const rawProfiles = profilesRes.data
   const rawTransferProfiles = transferProfilesRes.data
 
@@ -270,7 +270,7 @@ export default async function LeadsPage({
         transferProfiles={rawTransferProfiles ?? []}
         teams={teamsRes.data ?? []}
         serverStatusCounts={serverStatusCounts}
-        serverUnreadCount={unreadRes.count || 0}
+        serverUnreadCount={unreadCount}
         canDelete={!!canDeleteClient}
         canExport={!!canExportClient}
         canImport={!!canImportClient}

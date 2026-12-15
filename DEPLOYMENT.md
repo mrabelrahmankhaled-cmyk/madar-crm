@@ -283,7 +283,32 @@ SELECT indexname FROM pg_indexes WHERE indexname = 'idx_audit_logs_tenant_action
 SELECT has_function_privilege('anon', 'public.get_session_context()', 'execute');            -- false
 ```
 
+## 7g. Audit actions, indexes, RLS initPlan
+
+Migration `20260109000001_audit_actions_indexes_rls.sql`:
+
+* `audit_logs.action` now also allows `PHONE_CALL`, `WHATSAPP_CHAT`, `RESTORE`, `MASS_TRANSFER`, `PERMANENT_DELETE` (before, these log entries were rejected and lost).
+* Enables `pg_trgm` if missing (schema `extensions`) and adds trigram + composite indexes on `leads`, `lead_tasks`, `profiles`, `audit_logs`.
+* Rewrites the RLS policies of `lead_notes`, `lead_tasks`, `audit_logs`, `call_logs`, `profiles` so `current_user_role()` / `auth.uid()` run once per query. Same rules, built from the live policy definitions; safe to re-run.
+
+The index builds briefly block writes on those tables (seconds at ~10k leads): push at a quiet time. The code does not depend on this migration, but push it first anyway.
+
+Verify in the SQL Editor:
+
+```sql
+SELECT pg_get_constraintdef(oid) FROM pg_constraint WHERE conname = 'audit_logs_action_check';   -- includes PHONE_CALL ... PERMANENT_DELETE
+SELECT indexname FROM pg_indexes WHERE indexname IN ('idx_leads_lead_name_trgm','idx_leads_unified_phone_trgm',
+  'idx_leads_tenant_created_active','idx_lead_tasks_owner_open_due','idx_profiles_team_id',
+  'idx_audit_logs_tenant_user_action_created');                                                -- 6 rows
+SELECT count(*) FROM pg_policies WHERE schemaname = 'public'
+  AND tablename IN ('lead_notes','lead_tasks','audit_logs','call_logs','profiles')
+  AND (coalesce(qual,'') || coalesce(with_check,'')) ~ '(?<!SELECT )(current_user_role|auth\.uid)\(\)';   -- 0
+```
+
+Backup (`/settings/backup`): the file is streamed and paginated; it ends with `"row_counts"` and `"complete": true`. A file ending with `"complete": false` is incomplete (the `error` field says why).
+
 ## 8. After go-live
+
 
 
 

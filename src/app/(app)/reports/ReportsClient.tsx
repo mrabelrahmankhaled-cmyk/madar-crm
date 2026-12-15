@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import Link from 'next/link'
 import {
   BarChart, Bar, LineChart, Line, AreaChart, Area, PieChart, Pie, Cell, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Legend
@@ -8,7 +8,7 @@ import {
 import { Activity, Users, Target, Clock, Plus, Trash2, X, BarChart3, LineChart as LineChartIcon, AreaChart as AreaChartIcon, PieChart as PieChartIcon, Target as DonutIcon, Phone, TrendingUp, RefreshCw } from 'lucide-react'
 import { formatDistanceToNow } from 'date-fns'
 import { ar } from 'date-fns/locale'
-import { generateDynamicChartData, saveDashboardConfig, type ChartDataPoint } from '@/app/actions/reports'
+import { generateDynamicChartData, saveDashboardConfig, type ChartDataPoint, type DynamicChartResult } from '@/app/actions/reports'
 import { useRouter } from 'next/navigation'
 import { APP_LOCALE, APP_TIME_ZONE } from '@/lib/format/locale'
 
@@ -45,6 +45,8 @@ interface ReportsClientProps {
   currentPeriod: string
   userRole?: string
   initialConfigs: ChartConfig[]
+  /** Widget data computed on the server with the page, keyed by widget id. */
+  initialChartResults?: Record<string, DynamicChartResult>
   profilesHierarchy: any[]
   currentCountry: string
   currentBranch: string
@@ -136,15 +138,43 @@ const renderCustomizedLabel = ({ percent, value }: any) => {
 // ─────────────────────────────────────────────────────────────────────────────
 // Sub-Component: DynamicWidget
 // ─────────────────────────────────────────────────────────────────────────────
-function DynamicWidget({ config, onRemove }: { config: ChartConfig; onRemove: (id: string) => void }) {
-  const [data, setData] = useState<ChartDataPoint[]>([])
-  const [keys, setKeys] = useState<string[]>([])
-  const [loading, setLoading] = useState(true)
-  const [error, setError] = useState('')
-  const [lastFetchedAt, setLastFetchedAt] = useState<Date | null>(null)
+function DynamicWidget({ config, initialResult, onRemove }: {
+  config: ChartConfig
+  /** Data the server computed with the page; when present no request is made on mount. */
+  initialResult?: DynamicChartResult
+  onRemove: (id: string) => void
+}) {
+  const [data, setData] = useState<ChartDataPoint[]>(initialResult?.success ? initialResult.data : [])
+  const [keys, setKeys] = useState<string[]>(initialResult?.success ? initialResult.keys ?? [] : [])
+  const [loading, setLoading] = useState(!initialResult)
+  const [error, setError] = useState(initialResult && !initialResult.success ? initialResult.error : '')
+  const [lastFetchedAt, setLastFetchedAt] = useState<Date | null>(initialResult ? new Date() : null)
+
+  // Settings this widget's data belongs to. Data from the server counts as
+  // already fetched for the current settings, so nothing is requested on load;
+  // a fetch happens only when the settings change on the client (or on refresh).
+  const settingsKey = JSON.stringify([config.xAxis, config.yAxis, config.operation, config.subGroupByColumn,
+    config.dateFilter, config.dateColumn, config.ownerFilter, [...(config.ownerIds ?? [])].sort()])
+  const loadedFor = useRef<string | null>(initialResult ? settingsKey : null)
+
+  // New server data (e.g. after changing the period / team filters).
+  useEffect(() => {
+    if (!initialResult) return
+    if (initialResult.success) {
+      setData(initialResult.data)
+      setKeys(initialResult.keys ?? [])
+      setError('')
+    } else {
+      setError(initialResult.error)
+    }
+    setLoading(false)
+    setLastFetchedAt(new Date())
+    loadedFor.current = settingsKey
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [initialResult])
 
   const fetchReportData = async (forceRefresh = false) => {
-    const ownerIdsString = config.ownerIds ? config.ownerIds.sort().join(',') : ''
+    const ownerIdsString = config.ownerIds ? [...config.ownerIds].sort().join(',') : ''
     const cacheKey = `report_cache_${config.id}_${config.xAxis}_${config.yAxis}_${config.operation}_${config.subGroupByColumn}_${config.dateFilter}_${config.dateColumn}_${config.ownerFilter}_${ownerIdsString}`
 
     if (!forceRefresh) {
@@ -198,9 +228,11 @@ function DynamicWidget({ config, onRemove }: { config: ChartConfig; onRemove: (i
   }
 
   useEffect(() => {
+    if (loadedFor.current === settingsKey) return
+    loadedFor.current = settingsKey
     fetchReportData()
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [config.xAxis, config.yAxis, config.operation, config.subGroupByColumn, config.dateFilter, config.dateColumn, config.ownerFilter, config.ownerIds])
+  }, [settingsKey])
 
   const hasData = data.length > 0 && data.some(d => Object.keys(d).some(k => k !== 'x' && d[k] > 0))
 
@@ -327,7 +359,7 @@ function DynamicWidget({ config, onRemove }: { config: ChartConfig; onRemove: (i
 // Main Component
 // ─────────────────────────────────────────────────────────────────────────────
 export default function ReportsClient({
-  kpis, systemFields, employeePerformance, currentPeriod, userRole, initialConfigs,
+  kpis, systemFields, employeePerformance, currentPeriod, userRole, initialConfigs, initialChartResults,
   profilesHierarchy, currentCountry, currentBranch, currentTeam, currentEmployee, filteredIds, currentUserScope
 }: ReportsClientProps) {
   const router = useRouter()
@@ -650,7 +682,7 @@ export default function ReportsClient({
         {configs.length > 0 ? (
           <div className="mb-8 grid grid-cols-1 gap-8 lg:grid-cols-2">
             {configs.map(c => (
-              <DynamicWidget key={c.id} config={{ ...c, ownerIds: filteredIds }} onRemove={handleRemoveWidget} />
+              <DynamicWidget key={c.id} config={{ ...c, ownerIds: filteredIds }} initialResult={initialChartResults?.[c.id]} onRemove={handleRemoveWidget} />
             ))}
           </div>
         ) : (

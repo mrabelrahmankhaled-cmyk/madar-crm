@@ -4,6 +4,28 @@ import { createClient } from '@/lib/supabase/server'
 import { format } from 'date-fns'
 import { getTenantAdmin } from '@/lib/supabase/tenant'
 
+/**
+ * Full JSON backup of the workspace, streamed.
+ *
+ * Every table is read in pages of PAGE_SIZE rows with keyset pagination on
+ * `id` (no OFFSET, stable while rows are added), and each page is written to
+ * the response as soon as it arrives, so the backup is complete regardless of
+ * the API's row limit (1,000 per request) and memory stays flat.
+ *
+ * Output (same shape as before, plus a final completeness flag):
+ *   { "timestamp": "...", "database": { "profiles": [...], "leads": [...],
+ *     "audit_logs": [...] }, "row_counts": {...}, "complete": true }
+ * If a read fails mid-way the JSON is still closed properly and ends with
+ * "complete": false and an "error" message, so a partial file is never
+ * mistaken for a full backup.
+ */
+export const dynamic = 'force-dynamic'
+export const fetchCache = 'force-no-store'
+export const maxDuration = 60
+
+const PAGE_SIZE = 1000
+const TABLES = ['profiles', 'leads', 'audit_logs'] as const
+
 export async function GET() {
   const supabase = createClient()
 
@@ -18,46 +40,63 @@ export async function GET() {
     return NextResponse.json({ error: 'Forbidden. Admin access required.' }, { status: 403 })
   }
 
-  // 3. Create Admin Client to bypass RLS
+  // 3. Service-role client locked to the caller's workspace
   const adminClient = (await getTenantAdmin()).admin as any
 
-  try {
-    // 4. Fetch all data in parallel
-    const [profilesRes, leadsRes, auditLogsRes] = await Promise.all([
-      adminClient.from('profiles').select('*'),
-      adminClient.from('leads').select('*'),
-      adminClient.from('audit_logs').select('*'),
-    ])
+  const encoder = new TextEncoder()
+  const rowCounts: Record<string, number> = {}
 
-    if (profilesRes.error) throw new Error(profilesRes.error.message)
-    if (leadsRes.error) throw new Error(leadsRes.error.message)
-    if (auditLogsRes.error) throw new Error(auditLogsRes.error.message)
+  const stream = new ReadableStream<Uint8Array>({
+    async start(controller) {
+      const write = (s: string) => controller.enqueue(encoder.encode(s))
+      let openArray = false
+      try {
+        write(`{"timestamp":${JSON.stringify(new Date().toISOString())},"database":{`)
 
-    // 5. Construct Payload
-    const backupData = {
-      timestamp: new Date().toISOString(),
-      database: {
-        profiles: profilesRes.data,
-        leads: leadsRes.data,
-        audit_logs: auditLogsRes.data,
-      },
-    }
+        for (let t = 0; t < TABLES.length; t++) {
+          const table = TABLES[t]
+          write(`${t > 0 ? ',' : ''}${JSON.stringify(table)}:[`)
+          openArray = true
+          let lastId: string | null = null
+          let count = 0
 
-    // 6. Return as downloadable JSON file
-    const dateStr = format(new Date(), 'yyyy-MM-dd')
-    const filename = `crm_full_backup_${dateStr}.json`
+          // eslint-disable-next-line no-constant-condition
+          while (true) {
+            let q = adminClient.from(table).select('*').order('id', { ascending: true }).limit(PAGE_SIZE)
+            if (lastId) q = q.gt('id', lastId)
+            const { data, error } = await q
+            if (error) throw new Error(`${table}: ${error.message}`)
+            const rows = (data ?? []) as Array<Record<string, unknown>>
+            for (const row of rows) {
+              write(`${count > 0 ? ',' : ''}${JSON.stringify(row)}`)
+              count++
+            }
+            if (rows.length < PAGE_SIZE) break
+            lastId = String(rows[rows.length - 1].id)
+          }
 
-    return new NextResponse(JSON.stringify(backupData, null, 2), {
-      headers: {
-        'Content-Type': 'application/json',
-        'Content-Disposition': `attachment; filename="${filename}"`,
-      },
-    })
-  } catch (error: any) {
-    console.error('Backup generation error:', error)
-    return NextResponse.json(
-      { error: 'Failed to generate backup.', details: error.message },
-      { status: 500 }
-    )
-  }
+          write(']')
+          openArray = false
+          rowCounts[table] = count
+        }
+
+        write(`},"row_counts":${JSON.stringify(rowCounts)},"complete":true}`)
+      } catch (err: any) {
+        console.error('Backup generation error:', err)
+        // Close whatever is open so the file stays valid JSON, and flag it.
+        write(`${openArray ? ']' : ''}},"row_counts":${JSON.stringify(rowCounts)},"complete":false,"error":${JSON.stringify(String(err?.message ?? err))}}`)
+      } finally {
+        controller.close()
+      }
+    },
+  })
+
+  const filename = `crm_full_backup_${format(new Date(), 'yyyy-MM-dd')}.json`
+  return new NextResponse(stream, {
+    headers: {
+      'Content-Type': 'application/json; charset=utf-8',
+      'Content-Disposition': `attachment; filename="${filename}"`,
+      'Cache-Control': 'no-store',
+    },
+  })
 }

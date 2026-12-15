@@ -45,10 +45,7 @@ INSERT INTO leads (owner_id, lead_name, unified_phone, tenant_id) VALUES
   ('5c000000-0000-0000-0000-000000000001', 'L3', '9630003', :'tc');
 INSERT INTO leads (owner_id, lead_name, unified_phone, tenant_id, created_at) VALUES
   ('5c000000-0000-0000-0000-0000000000a1', 'Old', '9630004', :'tc', now() - interval '60 days');
--- audit_logs_action_check does not (yet) allow PHONE_CALL / WHATSAPP_CHAT, which
--- the app writes. Relax it only for this test to exercise the counting logic.
-SELECT pg_get_constraintdef(oid) AS audit_chk FROM pg_constraint WHERE conname = 'audit_logs_action_check' \gset
-ALTER TABLE audit_logs DROP CONSTRAINT audit_logs_action_check;
+-- PHONE_CALL / WHATSAPP_CHAT are allowed since migration 20260109000001.
 INSERT INTO audit_logs (tenant_id, user_id, action, entity, entity_id, details) VALUES
   (:'tc', '5c000000-0000-0000-0000-0000000000a1', 'PHONE_CALL', 'leads', gen_random_uuid(), '{}'),
   (:'tc', '5c000000-0000-0000-0000-0000000000a1', 'PHONE_CALL', 'leads', gen_random_uuid(), '{}'),
@@ -56,8 +53,6 @@ INSERT INTO audit_logs (tenant_id, user_id, action, entity, entity_id, details) 
   (:'tc', '5c000000-0000-0000-0000-0000000000a1', 'UPDATE', 'leads', gen_random_uuid(), '{"message":"تواصل عبر واتساب"}'),
   (:'tc', '5c000000-0000-0000-0000-0000000000a1', 'UPDATE', 'leads', gen_random_uuid(), '{"message":"تغيير حالة"}'),
   (:'tc', '5c000000-0000-0000-0000-000000000001', 'PHONE_CALL', 'leads', gen_random_uuid(), '{}');
-
-ALTER TABLE audit_logs ADD CONSTRAINT audit_logs_action_check :audit_chk NOT VALID;
 
 SET ROLE authenticated;
 

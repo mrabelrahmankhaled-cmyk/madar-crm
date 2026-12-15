@@ -2,42 +2,23 @@
 
 import { createClient } from '@/lib/supabase/server'
 import { revalidatePath } from 'next/cache'
-import { startOfDay, endOfDay, startOfWeek, endOfWeek, startOfMonth, endOfMonth, addDays, subDays } from 'date-fns'
+import {
+  MAX_WIDGETS,
+  canViewReports,
+  computeDashboardData,
+  type ChartConfig,
+  type ChartOperation,
+  type DateFilter,
+  type DynamicChartResult,
+  type OwnerFilter,
+} from '@/lib/reports/dashboard'
 
-export type ChartDataPoint = {
-  x: string
-  y?: number // For 1D charts
-  [key: string]: any // For 2D / Stacked charts
-}
+export type { ChartConfig, ChartDataPoint, ChartOperation, DateFilter, DynamicChartResult, OwnerFilter } from '@/lib/reports/dashboard'
 
-export type DynamicChartResult =
-  | { success: true; data: ChartDataPoint[]; keys?: string[] }
-  | { success: false; error: string }
-
-export type ChartOperation = 'COUNT' | 'SUM' | 'AVG'
-
-export type DateFilter = 'ALL' | 'TODAY' | 'YESTERDAY' | 'TOMORROW' | 'THIS_WEEK' | 'THIS_MONTH'
-export type OwnerFilter = 'ALL' | 'MINE'
-
-export interface ChartConfig {
-  id: string
-  title: string
-  xAxis: string
-  yAxis: string
-  operation: 'COUNT' | 'SUM' | 'AVG'
-  type: string
-  subGroupByColumn?: string
-  dateFilter?: 'ALL' | 'TODAY' | 'YESTERDAY' | 'TOMORROW' | 'THIS_WEEK' | 'THIS_MONTH'
-  dateColumn?: string
-  ownerFilter?: 'ALL' | 'MINE'
-  ownerIds?: string[]
-}
-
-// Safelists for SQL injection prevention
-const ALLOWED_CATEGORICAL_COLUMNS = ['lead_status', 'lead_source', 'owner_id', 'created_at']
-const ALLOWED_NUMERIC_COLUMNS = ['id']
-const ALLOWED_DATE_COLUMNS = ['created_at', 'last_contact_date', 'next_followup_date'] // assume next_followup_date exists in custom or base
-
+/**
+ * Data for one widget (manual refresh / newly added widget).
+ * Kept with its original signature; the work is shared with the page.
+ */
 export async function generateDynamicChartData(
   tableName: string,
   xAxisColumn: string,
@@ -51,172 +32,35 @@ export async function generateDynamicChartData(
     ownerIds?: string[]
   }
 ): Promise<DynamicChartResult> {
-  const { subGroupByColumn, dateFilter = 'ALL', dateColumn = 'created_at', ownerFilter = 'ALL', ownerIds = [] } = options || {}
-
-  // ── 1. Strict Validation ──────────────────────────
   if (tableName !== 'leads') {
     return { success: false, error: 'التقارير الديناميكية مدعومة لجدول العملاء فقط.' }
   }
+  const results = await generateDashboardData([{
+    id: 'single',
+    title: '',
+    type: 'BAR',
+    xAxis: xAxisColumn,
+    yAxis: yAxisColumn,
+    operation,
+    ...options,
+  }])
+  return results.single ?? { success: false, error: 'تعذّر جلب البيانات.' }
+}
 
-  const isCustomX = xAxisColumn.startsWith('custom.')
-  const actualXToFetch = isCustomX ? 'custom_data' : xAxisColumn
+/**
+ * Data for several widgets in ONE request: auth and the view_reports check
+ * run once, then every widget is queried in parallel.
+ */
+export async function generateDashboardData(configs: ChartConfig[]): Promise<Record<string, DynamicChartResult>> {
+  const list = Array.isArray(configs) ? configs.slice(0, MAX_WIDGETS) : []
+  const fail = (error: string) => Object.fromEntries(list.map((c) => [c.id, { success: false as const, error }]))
 
-  const isCustomY = yAxisColumn.startsWith('custom.')
-  const actualYToFetch = isCustomY ? 'custom_data' : yAxisColumn
-
-  let actualSubXToFetch: string | null = null
-  let isCustomSubX = false
-  if (subGroupByColumn) {
-    isCustomSubX = subGroupByColumn.startsWith('custom.')
-    actualSubXToFetch = isCustomSubX ? 'custom_data' : subGroupByColumn
-    if (!isCustomSubX && !ALLOWED_CATEGORICAL_COLUMNS.includes(actualSubXToFetch)) {
-      return { success: false, error: 'حقل التصنيف الفرعي غير مدعوم.' }
-    }
-  }
-
-  if (!isCustomX && !ALLOWED_CATEGORICAL_COLUMNS.includes(actualXToFetch)) {
-    return { success: false, error: 'حقل المحور الأفقي (X) غير مدعوم.' }
-  }
-  if (!isCustomY && !ALLOWED_NUMERIC_COLUMNS.includes(actualYToFetch)) {
-    return { success: false, error: 'حقل المحور الرأسي (Y) غير مدعوم.' }
-  }
-  
-  const isCustomDate = dateColumn.startsWith('custom.')
-  const actualDateToFetch = isCustomDate ? 'custom_data' : dateColumn
-  if (!isCustomDate && !ALLOWED_DATE_COLUMNS.includes(actualDateToFetch)) {
-    return { success: false, error: 'حقل التاريخ غير مدعوم.' }
-  }
-
-  // ── 2. Auth & RLS Check ──────────────────────────────────────────────────
   const supabase = createClient()
   const { data: { user } } = await supabase.auth.getUser()
-  if (!user) return { success: false, error: 'غير مصرح.' }
+  if (!user) return fail('غير مصرح.')
+  if (!(await canViewReports(supabase, user.id))) return fail('غير مصرح لعرض التقارير.')
 
-  const { data: hasPerm } = await (supabase.rpc as any)('has_permission', { req_permission: 'view_reports' })
-  if (!hasPerm) {
-    const { data: profile } = await supabase.from('profiles').select('role').eq('id', user.id).single()
-    if (!profile || (profile as any).role !== 'ADMIN') {
-      return { success: false, error: 'غير مصرح لعرض التقارير.' }
-    }
-  }
-
-  // ── 3. Build Date Filter ──────────────────────────────────────────────────
-  let startDate: Date | undefined, endDate: Date | undefined
-  if (dateFilter !== 'ALL') {
-    const now = new Date()
-    switch (dateFilter) {
-      case 'TODAY':
-        startDate = startOfDay(now)
-        endDate = endOfDay(now)
-        break
-      case 'YESTERDAY':
-        startDate = startOfDay(subDays(now, 1))
-        endDate = endOfDay(subDays(now, 1))
-        break
-      case 'TOMORROW':
-        startDate = startOfDay(addDays(now, 1))
-        endDate = endOfDay(addDays(now, 1))
-        break
-      case 'THIS_WEEK':
-        startDate = startOfWeek(now, { weekStartsOn: 0 })
-        endDate = endOfWeek(now, { weekStartsOn: 0 })
-        break
-      case 'THIS_MONTH':
-        startDate = startOfMonth(now)
-        endDate = endOfMonth(now)
-        break
-      default:
-        startDate = startOfDay(now)
-        endDate = endOfDay(now)
-    }
-  }
-
-  // ── 4. Call PostgreSQL RPC ────────────────────────────────────────────────
-  const rpcParams = {
-    x_col: xAxisColumn,
-    y_col: yAxisColumn,
-    op: operation,
-    sub_col: subGroupByColumn || null,
-    date_col: dateFilter !== 'ALL' ? dateColumn : null,
-    start_date: startDate ? startDate.toISOString() : null,
-    end_date: endDate ? endDate.toISOString() : null,
-    owner_ids_filter: ownerFilter === 'MINE' ? [user.id] : (ownerIds && ownerIds.length > 0 ? ownerIds : null)
-  }
-
-  const { data: rawData, error } = await (supabase as any).rpc('get_dynamic_chart_data', rpcParams)
-
-  if (error) {
-    return { success: false, error: 'فشل جلب البيانات: ' + error.message }
-  }
-
-  const dataArray = (rawData || []) as any[]
-
-  if (!dataArray || dataArray.length === 0) {
-    return { success: true, data: [] }
-  }
-
-  // ── 5. Profile Map (For replacing UUIDs with Names) ───────────────────────
-  let profileMap = new Map<string, string>()
-  if (xAxisColumn === 'owner_id' || subGroupByColumn === 'owner_id') {
-    const { data: profiles } = await supabase.from('profiles').select('id, full_name')
-    if (profiles) {
-      profileMap = new Map((profiles as any[]).map(p => [p.id, p.full_name]))
-    }
-  }
-
-  const formatCategorical = (val: any, col: string) => {
-    if (!val || val === 'غير محدد' || val === 'null') return 'غير محدد'
-    if (col === 'owner_id') return profileMap.get(String(val)) || 'مستخدم غير معروف'
-    return String(val)
-  }
-
-  // ── 6. Reshape Data for Recharts ──────────────────────────────────────────
-  
-  if (subGroupByColumn) {
-    // 2D Stacked Data
-    const aggregates: Record<string, Record<string, number>> = {}
-    const allKeys = new Set<string>()
-
-    for (const row of dataArray) {
-      const xValue = formatCategorical(row.x, xAxisColumn)
-      const subValue = formatCategorical(row.sub, subGroupByColumn)
-      allKeys.add(subValue)
-
-      const yValue = Number(row.y) || 0
-
-      if (!aggregates[xValue]) aggregates[xValue] = {}
-      aggregates[xValue][subValue] = Number(yValue.toFixed(2))
-    }
-
-    const keysArray = Array.from(allKeys)
-    const resultData: ChartDataPoint[] = Object.entries(aggregates).map(([x, subData]) => {
-      const point: ChartDataPoint = { x }
-      let totalForSort = 0
-      
-      for (const key of keysArray) {
-        const val = subData[key] || 0
-        point[key] = val
-        totalForSort += val
-      }
-      point['_sortTotal'] = totalForSort
-      return point
-    }).sort((a, b) => b['_sortTotal'] - a['_sortTotal'])
-    
-    resultData.forEach(d => delete d['_sortTotal'])
-
-    return { success: true, data: resultData, keys: keysArray }
-
-  } else {
-    // 1D Data (Standard)
-    const resultData: ChartDataPoint[] = dataArray.map((row) => {
-      return {
-        x: formatCategorical(row.x, xAxisColumn),
-        y: Number((Number(row.y) || 0).toFixed(2))
-      }
-    }).sort((a, b) => (b.y || 0) - (a.y || 0))
-
-    return { success: true, data: resultData }
-  }
+  return computeDashboardData(supabase, user.id, list)
 }
 
 export async function debugPermissions() {

@@ -2,6 +2,7 @@ import { redirect } from 'next/navigation'
 import { can, getRequestSupabase, getSessionContext } from '@/lib/auth/session'
 import { startOfWeek, startOfMonth } from 'date-fns'
 import ReportsClient from './ReportsClient'
+import { DEFAULT_DASHBOARD_CONFIGS, computeDashboardData, type ChartConfig } from '@/lib/reports/dashboard'
 import type { AppRole } from '@/types/database'
 
 export const metadata = {
@@ -104,7 +105,14 @@ export default async function ReportsPage({
   if (filteredIds.length === 0) filteredIds = ['00000000-0000-0000-0000-000000000000'] // dummy id if empty
 
   // 1. Fetch KPIs
-  const [leadsCountRes, usersCountRes, actionsCountRes, systemFieldsRes, callsCountRes, perfRes] = await Promise.all([
+  // Dashboard widgets: computed here with the page (were one browser request
+  // per widget after load). Same configs and owner filter the client uses.
+  const widgetConfigs: ChartConfig[] = (Array.isArray(initialConfigs) && initialConfigs.length > 0
+    ? (initialConfigs as ChartConfig[])
+    : DEFAULT_DASHBOARD_CONFIGS
+  ).map((c) => ({ ...c, ownerIds: filteredIds }))
+
+  const [leadsCountRes, usersCountRes, actionsCountRes, systemFieldsRes, callsCountRes, perfRes, initialChartResults] = await Promise.all([
     supabase.from('leads').select('id', { count: 'exact', head: true }).in('owner_id', filteredIds).gte('created_at', startDateIso),
     supabase.from('profiles').select('id', { count: 'exact', head: true }).in('id', filteredIds),
     supabase.from('audit_logs').select('id', { count: 'exact', head: true }).gte('created_at', startDateIso).in('user_id', filteredIds),
@@ -112,6 +120,7 @@ export default async function ReportsPage({
     supabase.from('audit_logs').select('id', { count: 'exact', head: true }).eq('action', 'PHONE_CALL').gte('created_at', startDateIso).in('user_id', filteredIds),
     // Employee performance: one grouped query for everyone (was 4 count queries per employee).
     (supabase as any).rpc('get_team_performance', { p_user_ids: filteredIds, p_from: startDateIso }),
+    computeDashboardData(supabase, user.id, widgetConfigs),
   ])
 
   // Removed Activity Feed Query
@@ -154,6 +163,7 @@ export default async function ReportsPage({
       filteredIds={filteredIds}
       userRole={userRole}
       initialConfigs={initialConfigs}
+      initialChartResults={initialChartResults}
       currentUserScope={currentUserScope}
     />
   )
