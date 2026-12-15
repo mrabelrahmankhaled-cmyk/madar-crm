@@ -1,3 +1,4 @@
+import { createHash, timingSafeEqual } from 'crypto'
 import { NextResponse, type NextRequest } from 'next/server'
 import { createTenantAdminClient, listReportTenants } from '@/lib/supabase/tenant'
 import { buildDailyReport } from '@/lib/reports/daily'
@@ -9,6 +10,13 @@ import { appDateKey } from '@/lib/format/locale'
  * Idempotent: a workspace that already has today's scheduled report is skipped,
  * so a manual re-run or a retry never duplicates reports.
  */
+/** Constant-time comparison (hash first so lengths always match). */
+function safeEqual(a: string, b: string): boolean {
+  const ha = createHash('sha256').update(a).digest()
+  const hb = createHash('sha256').update(b).digest()
+  return timingSafeEqual(ha, hb)
+}
+
 export const dynamic = 'force-dynamic'
 export const fetchCache = 'force-no-store'
 export const maxDuration = 60
@@ -16,7 +24,7 @@ const TIME_BUDGET_MS = 50_000
 
 export async function GET(request: NextRequest) {
   const secret = process.env.CRON_SECRET
-  if (!secret || request.headers.get('authorization') !== `Bearer ${secret}`) {
+  if (!secret || !safeEqual(request.headers.get('authorization') ?? '', `Bearer ${secret}`)) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
   }
 

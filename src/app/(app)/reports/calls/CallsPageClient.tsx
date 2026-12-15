@@ -1,5 +1,6 @@
 'use client'
 
+import { containsPattern } from '@/lib/search/leadSearch'
 import { useState, useTransition, useEffect } from 'react'
 import Link from 'next/link'
 import { Phone, ChevronRight, CheckCircle2, XCircle, PhoneOff, Plus, X, Search, Clock, User2, MessageSquare, Loader2 } from 'lucide-react'
@@ -85,7 +86,7 @@ export default function CallsPageClient({ initialCalls, currentUserName }: Calls
       const { data } = await supabase
         .from('leads')
         .select('id, lead_name, unified_phone')
-        .ilike('lead_name', `%${leadSearch}%`)
+        .ilike('lead_name', containsPattern(leadSearch) ?? '%')
         .limit(8)
       setLeadOptions(data || [])
       setSearchLoading(false)

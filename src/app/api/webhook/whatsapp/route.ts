@@ -144,10 +144,16 @@ export async function GET(request: NextRequest) {
 
   const verifyToken = process.env.WA_VERIFY_TOKEN;
 
-  // Webhook verification from Meta
-  if (mode === 'subscribe' && token === verifyToken) {
+  // Webhook verification from Meta (fails closed without WA_VERIFY_TOKEN;
+  // constant-time comparison of equal-length hashes).
+  const tokenOk = !!verifyToken && typeof token === 'string' &&
+    crypto.timingSafeEqual(
+      crypto.createHash('sha256').update(token).digest(),
+      crypto.createHash('sha256').update(verifyToken).digest(),
+    );
+  if (mode === 'subscribe' && tokenOk) {
     // Return just the challenge string as a plain text response
-    return new NextResponse(challenge, { status: 200 });
+    return new NextResponse(challenge ?? '', { status: 200, headers: { 'Content-Type': 'text/plain; charset=utf-8' } });
   } else {
     // Forbidden if tokens don't match
     return NextResponse.json({ error: 'Forbidden' }, { status: 403 });

@@ -1,8 +1,16 @@
+import { xlsxCellValue } from '@/lib/export/safeCell'
 import { NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
 import { logAuditAction } from '@/lib/utils/audit'
+import { applyLeadFilters, leadSort, resolveTeamMembers, type LeadSearchParams } from '@/lib/leads/filters'
 import ExcelJS from 'exceljs'
 import path from 'path'
+
+export const dynamic = 'force-dynamic'
+export const maxDuration = 60
+
+const EXPORT_PAGE_SIZE = 1000
+const EXPORT_MAX_ROWS = 100_000
 
 export async function POST(req: Request) {
   const supabase = createClient()
@@ -12,24 +20,69 @@ export async function POST(req: Request) {
     return new NextResponse('Unauthorized', { status: 401 })
   }
 
-  // Same permission the leads page uses for the export button.
-  const [{ data: canExport }, { data: role }] = await Promise.all([
-    (supabase.rpc as any)('has_permission', { req_permission: 'export_excel' }),
-    (supabase.rpc as any)('current_user_role'),
-  ])
-  if (!canExport && role !== 'ADMIN') {
+  // Permission + the same visibility rules the list uses (one call).
+  const { data: ctx, error: ctxError } = await (supabase.rpc as any)('get_session_context')
+  if (ctxError || !ctx?.profile) {
+    return new NextResponse('Forbidden', { status: 403 })
+  }
+  const permissions = new Set<string>(Array.isArray(ctx.permissions) ? ctx.permissions : [])
+  if (!permissions.has('export_excel') && ctx.profile.role !== 'ADMIN') {
     return new NextResponse('Forbidden', { status: 403 })
   }
 
-  let leads: any[] = []
+  // The browser sends only the list filters (its URL params); the rows are
+  // read here, through the user's RLS client, in pages — so the export is
+  // complete (no 1,000-row cap) and matches exactly what the list shows.
+  let searchParams: LeadSearchParams = {}
   try {
     const body = await req.json()
-    leads = body.leads || []
-  } catch (err) {
+    const raw = body && typeof body.params === 'object' && body.params ? body.params : {}
+    for (const [k, v] of Object.entries(raw)) {
+      if (typeof v === 'string' && k.length <= 80 && v.length <= 500) searchParams[k] = v
+    }
+  } catch {
     return new NextResponse('Invalid request body', { status: 400 })
   }
 
-  if (!leads || leads.length === 0) {
+  const roleName: string = ctx.profile.dynamic_role_name || ''
+  const [{ data: settingData }, teamMemberIds] = await Promise.all([
+    (supabase as any).from('system_settings').select('value').eq('key', 'hide_rejected_leads').maybeSingle(),
+    resolveTeamMembers(supabase, searchParams),
+  ])
+  const filterCtx = {
+    searchParams,
+    teamMemberIds,
+    hideRejectedLeads: settingData?.value === true,
+    isCeoOrViceCeo: roleName === 'الرئيس التنفيذي' || roleName === 'نائبة الرئيس التنفيذي',
+  }
+  const sort = leadSort(searchParams)
+
+  const leads: any[] = []
+  for (let from = 0; ; from += EXPORT_PAGE_SIZE) {
+    const { data, error } = await applyLeadFilters(
+      supabase.from('leads').select(`
+        id, lead_name, unified_phone, lead_status, lead_source,
+        last_contact_date, created_at, custom_data,
+        profiles!leads_owner_id_fkey(full_name)
+      `),
+      filterCtx,
+    )
+      .order(sort.column, { ascending: sort.ascending, nullsFirst: false })
+      .order('id', { ascending: true })
+      .range(from, from + EXPORT_PAGE_SIZE - 1)
+    if (error) {
+      console.error('[export/excel] fetch failed:', error.message)
+      return new NextResponse('Failed to read leads for export.', { status: 500 })
+    }
+    const page = (data ?? []) as any[]
+    leads.push(...page)
+    if (page.length < EXPORT_PAGE_SIZE) break
+    if (leads.length >= EXPORT_MAX_ROWS) {
+      return new NextResponse(`Too many rows to export at once (max ${EXPORT_MAX_ROWS}). Narrow the filters.`, { status: 413 })
+    }
+  }
+
+  if (leads.length === 0) {
     return new NextResponse('No leads available to export.', { status: 404 })
   }
 
@@ -196,7 +249,9 @@ export async function POST(req: Request) {
       })
 
       const currentRow = worksheet.getRow(rowIndex)
-      currentRow.values = rowValues;
+      // Plain values only: an object in custom_data (e.g. {formula: ...}) would
+      // otherwise become a live Excel formula.
+      currentRow.values = rowValues.map(xlsxCellValue);
 
       // Center the text in every cell of this row
       currentRow.eachCell((cell) => {

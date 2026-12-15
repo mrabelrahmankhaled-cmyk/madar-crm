@@ -1,5 +1,6 @@
 'use server'
 
+import { containsPattern } from '@/lib/search/leadSearch'
 import { createClient } from '@/lib/supabase/server'
 import { getTenantAdmin } from '@/lib/supabase/tenant'
 
@@ -50,7 +51,8 @@ export async function fetchAuditLogs(filters: AuditLogFilter = {}) {
     query = query.eq('action', filters.action)
   }
   if (filters.userName) {
-    query = query.ilike('user_name', `%${filters.userName}%`)
+    const pattern = containsPattern(filters.userName)
+    if (pattern) query = query.ilike('user_name', pattern)
   }
   if (filters.date) {
     const startOfDay = new Date(filters.date)

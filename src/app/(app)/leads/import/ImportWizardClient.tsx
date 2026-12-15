@@ -9,7 +9,7 @@ import {
 } from 'react'
 import Link from 'next/link'
 import Papa from 'papaparse'
-import * as XLSX from 'xlsx'
+import { readFirstSheet } from '@/lib/import/readExcel'
 import {
   Upload,
   FileText,
@@ -255,6 +255,35 @@ interface ImportWizardClientProps {
   systemFields: SystemField[]
 }
 
+// ─────────────────────────────────────────────────────────────────────────────
+//  Chunking for the import upload
+// ─────────────────────────────────────────────────────────────────────────────
+
+/** Target size of one import request (UTF-8 bytes); the server limit is 2 MB. */
+const IMPORT_CHUNK_BYTES = 1_000_000
+/** Hard cap on rows per request (the server refuses more). */
+const IMPORT_CHUNK_MAX_ROWS = 1500
+
+/** Splits rows into chunks of at most ~1 MB of JSON (Arabic = 2 bytes/char). */
+function chunkRowsBySize<T>(rows: T[]): T[][] {
+  const enc = new TextEncoder()
+  const chunks: T[][] = []
+  let current: T[] = []
+  let size = 2
+  for (const row of rows) {
+    const rowBytes = enc.encode(JSON.stringify(row)).length + 1
+    if (current.length > 0 && (size + rowBytes > IMPORT_CHUNK_BYTES || current.length >= IMPORT_CHUNK_MAX_ROWS)) {
+      chunks.push(current)
+      current = []
+      size = 2
+    }
+    current.push(row)
+    size += rowBytes
+  }
+  if (current.length > 0) chunks.push(current)
+  return chunks
+}
+
 export default function ImportWizardClient({ systemFields }: ImportWizardClientProps) {
   const [step, setStep]               = useState<WizardStep>(1)
   const [isDragging, setIsDragging]   = useState(false)
@@ -269,6 +298,7 @@ export default function ImportWizardClient({ systemFields }: ImportWizardClientP
   const fileRef = useRef<HTMLInputElement>(null)
 
   const [isPending, startTransition] = useTransition()
+  const [importProgress, setImportProgress] = useState<{ done: number; total: number } | null>(null)
 
   // ── Build CRM options list from base + system fields ──────────────────────
   const crmOptions = useMemo<CrmOption[]>(() => {
@@ -340,38 +370,26 @@ export default function ImportWizardClient({ systemFields }: ImportWizardClientP
           setParseError(`Parse error: ${err.message}`)
         },
       })
+    } else if (file.name.toLowerCase().endsWith('.xls')) {
+      // Legacy binary Excel (97-2003) is not supported by the reader.
+      setParseError('صيغة ‎.xls‎ القديمة غير مدعومة. افتح الملف في Excel واحفظه بصيغة ‎.xlsx‎ أو ‎.csv‎ ثم أعد رفعه.')
     } else {
-      // Excel handling
-      const reader = new FileReader()
-      reader.onload = (e) => {
-        try {
-          const data = e.target?.result
-          const workbook = XLSX.read(data, { type: 'array' })
-          const firstSheetName = workbook.SheetNames[0]
-          const worksheet = workbook.Sheets[firstSheetName]
-          const json = XLSX.utils.sheet_to_json<Record<string, any>>(worksheet, { defval: '' })
-          
-          if (json.length === 0) {
+      // Excel (.xlsx): parsed in the browser; the reader loads on demand.
+      readFirstSheet(file)
+        .then(({ headers, rows }) => {
+          if (rows.length === 0) {
             setParseError('الملف فارغ أو لا يمكن قراءته.')
             return
           }
-
-          // Extract headers from first object
-          const headers = Object.keys(json[0] || {})
           if (headers.length === 0) {
             setParseError('الملف لا يحتوي على ترويسة (أعمدة).')
             return
           }
-          processParsedData(headers, json)
-
-        } catch (err: any) {
-          setParseError(`Excel parse error: ${err.message}`)
-        }
-      }
-      reader.onerror = () => {
-        setParseError('حدث خطأ أثناء قراءة الملف.')
-      }
-      reader.readAsArrayBuffer(file)
+          processParsedData(headers, rows)
+        })
+        .catch((err: any) => {
+          setParseError(`Excel parse error: ${err?.message || 'تعذّرت قراءة الملف.'}`)
+        })
     }
   }
 
@@ -408,8 +426,33 @@ export default function ImportWizardClient({ systemFields }: ImportWizardClientP
 
   function handleImport() {
     startTransition(async () => {
-      const result = await bulkImportLeads(validMappedRows)
-      setResult(result)
+      // Large files go up in ~1 MB chunks (Server Action bodies are capped at
+      // 2 MB). All chunks share one batch id: one import in history / rollback.
+      const chunks = chunkRowsBySize(validMappedRows)
+      const total: ImportResult = { total: 0, invalidRows: 0, upserted: 0, duplicates: 0, errors: [] }
+      let batchId: string | undefined
+      setImportProgress({ done: 0, total: chunks.length })
+      for (let i = 0; i < chunks.length; i++) {
+        let res: ImportResult
+        try {
+          res = await bulkImportLeads(chunks[i], { batchId, isFinal: i === chunks.length - 1 })
+        } catch (err: any) {
+          total.errors.push(`الجزء ${i + 1} من ${chunks.length}: ${err?.message || 'تعذّر الإرسال'}`)
+          break
+        }
+        total.total += res.total
+        total.invalidRows += res.invalidRows
+        total.upserted += res.upserted
+        total.duplicates += res.duplicates
+        total.errors.push(...res.errors)
+        batchId = batchId ?? res.batchId
+        setImportProgress({ done: i + 1, total: chunks.length })
+        // Auth / permission failures repeat for every chunk: stop at the first.
+        if (!res.batchId) break
+      }
+      total.batchId = batchId
+      setImportProgress(null)
+      setResult(total)
       setStep(4)
     })
   }
@@ -471,7 +514,7 @@ export default function ImportWizardClient({ systemFields }: ImportWizardClientP
             <div className="p-8">
               <h2 className="mb-1 text-base font-bold text-ink">رفع ملف البيانات</h2>
               <p className="mb-6 text-sm text-muted">
-                ندعم ملفات <code className="rounded bg-zinc-100 px-1 text-primary-ink">.xlsx</code> و <code className="rounded bg-zinc-100 px-1 text-primary-ink">.xls</code> و <code className="rounded bg-zinc-100 px-1 text-primary-ink">.csv</code>. يجب أن يحتوي الصف الأول على أسماء الأعمدة.
+                ندعم ملفات <code className="rounded bg-zinc-100 px-1 text-primary-ink">.xlsx</code> و <code className="rounded bg-zinc-100 px-1 text-primary-ink">.csv</code> (احفظ ملفات ‎.xls‎ القديمة بصيغة ‎.xlsx‎). يجب أن يحتوي الصف الأول على أسماء الأعمدة.
               </p>
 
               {parseError && (
@@ -811,7 +854,9 @@ export default function ImportWizardClient({ systemFields }: ImportWizardClientP
                   {isPending ? (
                     <>
                       <Loader2 size={15} className="animate-spin" />
-                      جاري الاستيراد...
+                      {importProgress && importProgress.total > 1
+                        ? `جاري الاستيراد... ${importProgress.done}/${importProgress.total}`
+                        : 'جاري الاستيراد...'}
                     </>
                   ) : (
                     <>

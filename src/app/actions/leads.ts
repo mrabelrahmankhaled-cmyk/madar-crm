@@ -215,8 +215,10 @@ export async function updateLeadStatus(
     details: { message: `تم تغيير حالة العميل إلى ${status || 'غير محدد'} عبر لوحة المبيعات` },
   })
 
-  // Revalidate both views
-  revalidatePath('/leads', 'layout')
+  // Only the views that show this lead's status
+  revalidatePath('/leads')
+  revalidatePath('/leads/board')
+  revalidatePath(`/leads/${leadId}`)
   return { success: true, data: undefined }
 }
 

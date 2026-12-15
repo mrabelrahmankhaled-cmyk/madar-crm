@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
 import { logAuditAction } from '@/lib/utils/audit'
+import { csvField } from '@/lib/export/safeCell'
 
 export async function GET() {
   const supabase = createClient()
@@ -35,12 +36,13 @@ export async function GET() {
   // Build CSV
   const header = ['ID', 'الاسم', 'رقم الهاتف', 'الحالة', 'تاريخ الإنشاء'].join(',')
   const rows = leads.map((lead: any) => {
+    // csvField: quotes the value and neutralizes spreadsheet formulas (=, +, -, @)
     return [
       lead.id,
-      `"${(lead.lead_name || '').replace(/"/g, '""')}"`,
-      `"${(lead.unified_phone || '').replace(/"/g, '""')}"`,
-      `"${(lead.lead_status || '').replace(/"/g, '""')}"`,
-      `"${(lead.created_at || '').replace(/"/g, '""')}"`
+      csvField(lead.lead_name),
+      csvField(lead.unified_phone),
+      csvField(lead.lead_status),
+      csvField(lead.created_at),
     ].join(',')
   })
 

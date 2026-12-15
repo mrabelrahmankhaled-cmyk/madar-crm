@@ -36,6 +36,8 @@ export interface ImportResult {
   duplicates:   number
   /** Non-duplicate DB errors (e.g., RLS violation). */
   errors:       string[]
+  /** Import batch the rows were written to (pass it back for the next chunk). */
+  batchId?:     string
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -43,6 +45,17 @@ export interface ImportResult {
 // ─────────────────────────────────────────────────────────────────────────────
 
 const BATCH_SIZE = 100
+
+/**
+ * Rows per server-action call. The wizard sends large files in chunks of about
+ * 1 MB (Server Action bodies are limited to 2 MB in next.config.mjs); all
+ * chunks of one file share the same batch id, so history and rollback still
+ * treat it as ONE import.
+ */
+const MAX_IMPORT_ROWS_PER_CALL = 2000
+/** Duplicates listed in the import-history entry (the counts stay exact). */
+const MAX_DUPLICATES_LISTED = 5000
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
 // ─────────────────────────────────────────────────────────────────────────────
 //  Helper — resolve caller
@@ -83,14 +96,27 @@ async function getCallerProfile(): Promise<{ userId: string; role: AppRole } | n
  */
 export async function bulkImportLeads(
   rawRows: ImportLeadRow[],
+  options?: {
+    /** Batch id returned by the first chunk; omit for the first (or only) chunk. */
+    batchId?: string
+    /** True for the last chunk of the file (refreshes the leads list). */
+    isFinal?: boolean
+  },
 ): Promise<ImportResult> {
+  const rows = Array.isArray(rawRows) ? rawRows : []
   const result: ImportResult = {
-    total:       rawRows.length,
+    total:       rows.length,
     invalidRows: 0,
     upserted:    0,
     duplicates:  0,
     errors:      [],
   }
+  if (rows.length > MAX_IMPORT_ROWS_PER_CALL) {
+    result.errors.push(`Too many rows in one request (max ${MAX_IMPORT_ROWS_PER_CALL}).`)
+    return result
+  }
+  const continuing = typeof options?.batchId === 'string' && UUID_RE.test(options.batchId)
+  const isFinal = options?.isFinal !== false
 
   // ── 1. Auth check ──────────────────────────────────────────────────────────
   const caller = await getCallerProfile()
@@ -115,9 +141,15 @@ export async function bulkImportLeads(
     .from('profiles')
     .select('id, full_name')
 
-  // Fetch auth users to map by email
-  const { data: authData } = await adminClient.auth.admin.listUsers()
-  const authUsers = authData?.users || []
+  // Owners must be employees of this workspace (profiles are tenant-scoped by RLS).
+  const memberIds = new Set(((profiles ?? []) as Array<{ id: string }>).map((p) => p.id))
+
+  // Auth users (to match by email) only when some row names its rep by email:
+  // listing auth users is expensive and was repeated for every import.
+  const needsEmails = rows.some((r) => typeof r.assigned_rep_name === 'string' && r.assigned_rep_name.includes('@'))
+  const authUsers = needsEmails
+    ? (((await adminClient.auth.admin.listUsers())?.data?.users) || [])
+    : []
 
   const nameToIdMap: Record<string, string> = {}
   if (profiles) {
@@ -135,7 +167,8 @@ export async function bulkImportLeads(
     }
   }
 
-  const batchId = crypto.randomUUID()
+  const batchId = continuing ? (options!.batchId as string) : crypto.randomUUID()
+  result.batchId = batchId
 
   // ── 3. Sanitise & normalise rows ──────────────────────────────────────────
   const validRows: {
@@ -150,7 +183,7 @@ export async function bulkImportLeads(
     custom_data:       Json
   }[] = []
 
-  for (const row of rawRows) {
+  for (const row of rows) {
     const phone = normalizePhoneNumber(row.unified_phone)
     const name  = row.lead_name.trim() || 'بدون اسم'
 
@@ -164,11 +197,11 @@ export async function bulkImportLeads(
     // If assigned_rep_name is provided, try to find a matching profile ID.
     // Otherwise fallback to caller id.
     let finalOwnerId = caller.userId
-    if (row.owner_id) {
+    if (row.owner_id && memberIds.has(row.owner_id)) {
       finalOwnerId = row.owner_id
     } else if (row.assigned_rep_name) {
       const match = nameToIdMap[row.assigned_rep_name.trim().toLowerCase()]
-      if (match) finalOwnerId = match
+      if (match && memberIds.has(match)) finalOwnerId = match
     }
 
     // Build clean custom_data object
@@ -198,17 +231,9 @@ export async function bulkImportLeads(
   }
 
   if (validRows.length === 0) {
-    // Log the bulk import action even if everything was invalid
-    await logAuditAction({
-      userId: caller.userId,
-      action: 'IMPORT',
-      entity: 'LEAD',
-      details: { 
-        batch_id: batchId,
-        upserted: 0,
-        duplicates: 0,
-        invalid: result.invalidRows
-      },
+    // Record the import even if everything was invalid
+    await recordImportChunk(adminClient, caller.userId, batchId, continuing, {
+      upserted: 0, duplicates: 0, invalid: result.invalidRows, duplicated_leads: [],
     })
     return result  // nothing valid to insert
   }
@@ -280,27 +305,81 @@ export async function bulkImportLeads(
     }
   }
 
-  // ── 5. Log the bulk import action ───────────────────────────────────────────
-  // We log this regardless of whether upserted > 0 so that imports consisting 
-  // entirely of duplicates or invalid rows still show up in the history.
-  await logAuditAction({
-    userId: caller.userId,
-    action: 'IMPORT',
-    entity: 'LEAD',
-    details: { 
-      batch_id: batchId,
-      upserted: result.upserted,
-      duplicates: result.duplicates,
-      invalid: result.invalidRows,
-      duplicated_leads: duplicateDetails
-    },
+  // ── 5. Record the import (one history entry per file, summed over chunks) ──
+  await recordImportChunk(adminClient, caller.userId, batchId, continuing, {
+    upserted: result.upserted,
+    duplicates: result.duplicates,
+    invalid: result.invalidRows,
+    duplicated_leads: duplicateDetails,
   })
 
-  if (result.upserted > 0) {
+  if (isFinal) {
     revalidatePath('/leads')
   }
 
   return result
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+//  recordImportChunk — one IMPORT audit entry per file
+// ─────────────────────────────────────────────────────────────────────────────
+
+/**
+ * First chunk: creates the IMPORT audit entry (what import history reads).
+ * Later chunks: add their server-computed counts to that same entry, so a file
+ * sent in several chunks still appears once, with exact totals.
+ */
+async function recordImportChunk(
+  adminClient: any,
+  userId: string,
+  batchId: string,
+  continuing: boolean,
+  chunk: { upserted: number; duplicates: number; invalid: number; duplicated_leads: Array<{ name: string; phone: string }> },
+): Promise<void> {
+  if (continuing) {
+    const { data: existing } = await adminClient
+      .from('audit_logs')
+      .select('id, details')
+      .eq('action', 'IMPORT')
+      .eq('user_id', userId)
+      .filter('details->>batch_id', 'eq', batchId)
+      .limit(1)
+      .maybeSingle()
+    if (existing?.id) {
+      const d = (existing.details ?? {}) as Record<string, any>
+      const listed = Array.isArray(d.duplicated_leads) ? d.duplicated_leads : []
+      const { error } = await adminClient
+        .from('audit_logs')
+        .update({
+          details: {
+            ...d,
+            batch_id: batchId,
+            upserted: (Number(d.upserted) || 0) + chunk.upserted,
+            duplicates: (Number(d.duplicates) || 0) + chunk.duplicates,
+            invalid: (Number(d.invalid) || 0) + chunk.invalid,
+            duplicated_leads: listed.concat(chunk.duplicated_leads).slice(0, MAX_DUPLICATES_LISTED),
+            chunks: (Number(d.chunks) || 1) + 1,
+          },
+        })
+        .eq('id', existing.id)
+      if (!error) return
+      console.error('[import] could not update import history entry:', error.message)
+    }
+  }
+
+  await logAuditAction({
+    userId,
+    action: 'IMPORT',
+    entity: 'LEAD',
+    details: {
+      batch_id: batchId,
+      upserted: chunk.upserted,
+      duplicates: chunk.duplicates,
+      invalid: chunk.invalid,
+      duplicated_leads: chunk.duplicated_leads.slice(0, MAX_DUPLICATES_LISTED),
+      chunks: 1,
+    },
+  })
 }
 
 // ─────────────────────────────────────────────────────────────────────────────

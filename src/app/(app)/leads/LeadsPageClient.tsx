@@ -35,12 +35,10 @@ import type { SystemField, AppRole } from '@/types/database'
 import type { LeadWithOwner } from './page'
 import LeadFiltersPanel, { type FilterState } from '@/components/leads/LeadFiltersPanel'
 import { massTransferLeads, massDeleteLeads, markLeadAsRead } from '@/app/actions/leads'
-import { exportLeadsData } from '@/app/actions/export'
 import { logPhoneCallInteraction } from '@/app/actions/engagement'
 import { toggleHideRejectedLeads } from '@/app/actions/settings'
 import { formatPhoneDisplay } from '@/lib/utils/phone'
 import { APP_LOCALE, APP_TIME_ZONE } from '@/lib/format/locale'
-// import * as XLSX from 'xlsx'
 
 // ─────────────────────────────────────────────────────────────────────────────
 //  Constants & helpers
@@ -566,46 +564,55 @@ export default function LeadsPageClient({
     }
   }, [searchParams, pathname]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  // ── Realtime subscription on the leads table ──────────────────────────────
+  // ── Realtime on the leads table (kept light) ─────────────────────────────
+  // Every postgres_changes event costs Supabase an RLS check per subscriber,
+  // so a 9,000-row import used to mean 9,000 checks x every open browser.
+  //  1. Updates: only for the leads on this page (id=in.(...), max 100 ids).
+  //     A soft delete arrives as an update with deleted_at set -> removed.
+  //  2. Inserts: only to show the "new leads" banner, so the channel closes
+  //     after the first insert and reopens when the banner is cleared.
+  const isSalesRep = currentUser?.data_scope_level === 'OWN'
+  const visibleIdsKey = useMemo(() => leads.map((l) => l.id).slice(0, 100).sort().join(','), [leads])
+
   useEffect(() => {
-    const isSalesRep = currentUser?.data_scope_level === 'OWN'
-
-    const channelConfig: Record<string, any> = {
-      event: '*',
-      schema: 'public',
-      table: 'leads',
-    }
-    // Scope Sales Reps to their own rows to prevent WebSocket flooding
-    if (isSalesRep && currentUser?.id) {
-      channelConfig.filter = `owner_id=eq.${currentUser.id}`
-    }
-
+    if (!visibleIdsKey) return
     const channel = (supabase as any)
-      .channel('leads-realtime-channel')
+      .channel(`leads-visible-${visibleIdsKey.length}-${visibleIdsKey.slice(0, 36)}`)
       .on(
         'postgres_changes',
-        channelConfig,
-        (payload: { eventType: string; new: LeadWithOwner; old: { id: string } }) => {
-          if (payload.eventType === 'INSERT') {
-            // Can't safely inject into a paginated list — show banner instead
-            setNewLeadsAvailable(true)
-          } else if (payload.eventType === 'UPDATE') {
-            setLeads((prev) =>
-              prev.map((l) =>
-                l.id === payload.new.id ? { ...l, ...payload.new } : l
-              )
-            )
-          } else if (payload.eventType === 'DELETE') {
-            setLeads((prev) => prev.filter((l) => l.id !== payload.old.id))
+        { event: 'UPDATE', schema: 'public', table: 'leads', filter: `id=in.(${visibleIdsKey})` },
+        (payload: { new: LeadWithOwner & { deleted_at?: string | null } }) => {
+          const row = payload.new
+          if (row.deleted_at) {
+            setLeads((prev) => prev.filter((l) => l.id !== row.id))
+          } else {
+            setLeads((prev) => prev.map((l) => (l.id === row.id ? { ...l, ...row } : l)))
           }
         },
       )
       .subscribe()
-
     return () => {
       supabase.removeChannel(channel)
     }
-  }, [currentUser?.id, currentUser?.data_scope_level]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [visibleIdsKey]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    if (newLeadsAvailable) return // banner already shown: no need to listen
+    const insertConfig: Record<string, any> = { event: 'INSERT', schema: 'public', table: 'leads' }
+    // Sales reps only care about leads assigned to them
+    if (isSalesRep && currentUser?.id) insertConfig.filter = `owner_id=eq.${currentUser.id}`
+
+    const channel = (supabase as any)
+      .channel(`leads-new-${currentUser?.id ?? 'anon'}`)
+      .on('postgres_changes', insertConfig, () => {
+        // Can't safely inject into a paginated list — show the banner instead.
+        setNewLeadsAvailable(true)
+      })
+      .subscribe()
+    return () => {
+      supabase.removeChannel(channel)
+    }
+  }, [newLeadsAvailable, isSalesRep, currentUser?.id]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // Toast state
   const [toast, setToast] = useState<{ message: string; type: 'success' | 'error' } | null>(null)
@@ -978,22 +985,14 @@ export default function LeadsPageClient({
   async function handleExportExcel() {
     setIsExporting(true)
     try {
+      // Only the list filters are sent; the server reads every matching lead.
       const paramsObj = Object.fromEntries(searchParams.entries())
-      const result = await exportLeadsData(paramsObj)
-      if (!result.success) {
-        showToast(result.error || 'Unknown error', 'error')
-        setIsExporting(false)
-        return
-      }
-
-      let exportData = result.data
-
       const res = await fetch('/api/export/excel', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json'
         },
-        body: JSON.stringify({ leads: exportData })
+        body: JSON.stringify({ params: paramsObj })
       })
 
       if (!res.ok) {

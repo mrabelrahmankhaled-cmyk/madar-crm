@@ -2,7 +2,7 @@ import { Suspense } from 'react'
 import { redirect } from 'next/navigation'
 import { can, getRequestSupabase, getSessionContext } from '@/lib/auth/session'
 import { getCachedSystemFields } from '@/lib/services/systemFields'
-import { buildLeadSearchOrFilter, escapeLike } from '@/lib/search/leadSearch'
+import { applyLeadFilters, leadSort, resolveTeamMembers } from '@/lib/leads/filters'
 import LeadsPageClient from './LeadsPageClient'
 import type { Lead, SystemField, AppRole } from '@/types/database'
 
@@ -38,7 +38,6 @@ export default async function LeadsPage({
 
   // Independent lookups in parallel: the hide-rejected setting, the field
   // config and (when filtering by team) the team's members.
-  const teamIdParam = typeof searchParams.adv_team_id === 'string' ? searchParams.adv_team_id : ''
   const [{ data: settingData }, rawFields, teamMemberIds] = await Promise.all([
     (supabase as any)
       .from('system_settings')
@@ -46,10 +45,7 @@ export default async function LeadsPage({
       .eq('key', 'hide_rejected_leads')
       .maybeSingle(),
     getCachedSystemFields('LEADS', ctx.tenantId),
-    teamIdParam
-      ? supabase.from('profiles').select('id').eq('team_id', teamIdParam)
-          .then(({ data }: any) => ((data || []) as Array<{ id: string }>).map((p) => p.id))
-      : Promise.resolve(null as string[] | null),
+    resolveTeamMembers(supabase, searchParams),
   ])
   const hideRejectedLeads = settingData?.value === true
   
@@ -60,8 +56,6 @@ export default async function LeadsPage({
   const PAGE_SIZE = 50
   const pageParam = typeof searchParams.page === 'string' ? parseInt(searchParams.page, 10) : 1
   const page = isNaN(pageParam) || pageParam < 1 ? 1 : pageParam
-  const search = typeof searchParams.search === 'string' ? searchParams.search : ''
-  const statusFilter = typeof searchParams.status === 'string' ? searchParams.status : 'ALL'
   const unreadOnly = searchParams.unread === 'true'
 
   const from = (page - 1) * PAGE_SIZE
@@ -69,85 +63,10 @@ export default async function LeadsPage({
 
   // ── Query Builder Helper ───────────────────────────────────────────────────
   // We extract this to reuse it for the main query and the status counts query.
-  function applyFilters(q: any, skipStatus = false, skipUnread = false) {
-    let base = q.is('deleted_at', null)
-
-    // Name or phone. Phone input ("+963 932-745", Arabic digits, …) is reduced
-    // to digits like stored numbers; all user text is escaped for PostgREST/ILIKE.
-    const searchFilter = buildLeadSearchOrFilter(search)
-    if (searchFilter) {
-      base = base.or(searchFilter)
-    }
-
-    if (!skipStatus && statusFilter !== 'ALL') {
-      base = base.eq('lead_status', statusFilter)
-    }
-
-    if (!skipUnread && unreadOnly) {
-      base = base.eq('is_read', false)
-    }
-
-    const transferDate = typeof searchParams.transfer_date === 'string' ? searchParams.transfer_date : ''
-    if (transferDate) {
-      base = base.gte('updated_at', `${transferDate}T00:00:00Z`).lte('updated_at', `${transferDate}T23:59:59Z`)
-    }
-
-    // Apply Advanced Filters
-    for (const key of Object.keys(searchParams)) {
-      if (key.startsWith('adv_')) {
-        const fieldName = key.replace('adv_', '')
-        // Field names come from the URL: only plain identifiers reach the query.
-        if (!/^[A-Za-z0-9_]{1,64}$/.test(fieldName)) continue
-        const val = typeof searchParams[key] === 'string' ? searchParams[key] as string : ''
-        if (!val) continue
-
-        if (fieldName === 'lead_source') {
-          base = base.eq('lead_source', val)
-        } else if (fieldName === 'team_id') {
-          if (teamMemberIds && teamMemberIds.length > 0) {
-            base = base.in('owner_id', teamMemberIds)
-          } else {
-            base = base.eq('owner_id', '00000000-0000-0000-0000-000000000000')
-          }
-        } else if (fieldName === 'owner_id') {
-          base = base.eq('owner_id', val)
-        } else if (fieldName === 'created_at') {
-          base = base.gte('created_at', `${val}T00:00:00Z`).lte('created_at', `${val}T23:59:59Z`)
-        } else if (fieldName === 'updated_at') {
-          base = base.gte('updated_at', `${val}T00:00:00Z`).lte('updated_at', `${val}T23:59:59Z`)
-        } else if (fieldName === 'last_contact_date') {
-          base = base.gte('last_contact_date', `${val}T00:00:00Z`).lte('last_contact_date', `${val}T23:59:59Z`)
-        } else if (fieldName === 'account_type') {
-          if (val === 'حساب حقيقي' || val === 'تم فتح حساب حقيقي') {
-            base = base.or('custom_data->>account_type.ilike.حساب حقيقي%,lead_status.ilike.%حساب حقيقي%')
-          } else if (val === 'حساب تجريبي' || val === 'تم فتح حساب تجريبي') {
-            base = base.or('custom_data->>account_type.ilike.حساب تجريبي%,lead_status.ilike.%حساب تجريبي%')
-          } else {
-            base = base.ilike(`custom_data->>${fieldName}`, `${escapeLike(val)}%`)
-          }
-        } else if (fieldName === 'lead_status') {
-          if (val === 'null' || !val) {
-            base = base.is('lead_status', null)
-          } else if (val === 'حساب حقيقي' || val === 'تم فتح حساب حقيقي') {
-            base = base.or('lead_status.ilike.%حساب حقيقي%,custom_data->>account_type.ilike.حساب حقيقي%')
-          } else if (val === 'حساب تجريبي' || val === 'تم فتح حساب تجريبي') {
-            base = base.or('lead_status.ilike.%حساب تجريبي%,custom_data->>account_type.ilike.حساب تجريبي%')
-          } else {
-            base = base.eq('lead_status', val)
-          }
-        } else {
-          base = base.ilike(`custom_data->>${fieldName}`, `${escapeLike(val)}%`)
-        }
-      }
-    }
-    
-    // Hide rejected leads if setting is enabled and user is not CEO/Vice CEO
-    if (hideRejectedLeads && !isCeoOrViceCeo) {
-      base = base.neq('lead_status', 'مرفوض')
-    }
-    
-    return base
-  }
+  // Same filters as the Excel export (lib/leads/filters).
+  const filterCtx = { searchParams, teamMemberIds, hideRejectedLeads, isCeoOrViceCeo }
+  const applyFilters = (q: any, skipStatus = false, skipUnread = false) =>
+    applyLeadFilters(q, filterCtx, { skipStatus, skipUnread })
 
   // ── Fetch leads (RLS auto-filters by role) ─────────────────────────────────
   let query = applyFilters(
@@ -169,13 +88,10 @@ export default async function LeadsPage({
   )
 
   // Support basic sorting from URL if present
-  const sortField = typeof searchParams.sortField === 'string' ? searchParams.sortField : 'created_at'
-  const sortDir = typeof searchParams.sortDir === 'string' ? searchParams.sortDir : 'desc'
   
   // Sort column comes from the URL: only known columns, anything else -> created_at.
-  const SORTABLE = new Set(['created_at', 'updated_at', 'lead_name', 'unified_phone', 'lead_status', 'lead_source', 'last_contact_date', 'owner_id'])
-  const safeSortField = SORTABLE.has(sortField) ? sortField : 'created_at'
-  query = query.order(safeSortField, { ascending: sortDir === 'asc', nullsFirst: false })
+  const sort = leadSort(searchParams)
+  query = query.order(sort.column, { ascending: sort.ascending, nullsFirst: false })
 
   // ── Fetch system fields (cached for 1 hour, auto-invalidated on admin edits) ──
   // Permissions and scope from the session context (were 8 separate RPCs).

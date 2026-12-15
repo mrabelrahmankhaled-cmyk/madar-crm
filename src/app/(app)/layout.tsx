@@ -5,7 +5,6 @@ import Sidebar from '@/components/layout/Sidebar'
 import Topbar from '@/components/layout/Topbar'
 import SubscriptionBanner from '@/components/billing/SubscriptionBanner'
 import CommandPaletteClient from '@/components/layout/CommandPaletteClient'
-import AdminAssistantClient from '@/components/chat/AdminAssistantClient'
 import type { AppRole } from '@/types/database'
 import type { ReactNode } from 'react'
 
@@ -60,7 +59,6 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
   return (
     <div className="flex h-screen overflow-hidden bg-canvas" dir="rtl">
       <CommandPaletteClient />
-      <AdminAssistantClient userRole={profile.role} />
       <Sidebar
         userRole={profile.role}
         urgentTaskCount={urgentTaskCount}

@@ -307,6 +307,15 @@ SELECT count(*) FROM pg_policies WHERE schemaname = 'public'
 
 Backup (`/settings/backup`): the file is streamed and paginated; it ends with `"row_counts"` and `"complete": true`. A file ending with `"complete": false` is incomplete (the `error` field says why).
 
+## 7h. Hardening (code only, no migration)
+
+* **Security headers** on every response: `X-Frame-Options: DENY`, `nosniff`, HSTS, `Referrer-Policy`, `Permissions-Policy`, COOP. CSP is sent as **`Content-Security-Policy-Report-Only`**: it blocks nothing, browsers only log violations in the console. After a week with no violations in normal use (DevTools → Console on `/leads`, `/reports`, `/whatsapp-inbox`, `/assistant`), rename the header to `Content-Security-Policy` in `next.config.mjs`. If you add a third-party script, image host or API, add its origin to the CSP first.
+* **Server Action body limit is 2 MB.** Lead imports are sent in chunks of ≤1 MB / ≤1,500 rows under one import batch (one history entry). Very large files still work; the browser just sends more requests.
+* **Import:** `.xlsx` and `.csv` only. Old `.xls` files are refused with a message asking to save as `.xlsx`.
+* **Exports:** cells starting with `= + - @` (or tab/CR) get a leading `'` so Excel won't run them as formulas; phone numbers like `+963…` and negative numbers are left as they are. Excel export is capped at 100,000 rows.
+* The old Groq chat assistant was removed (`/api/chat`). `GROQ_API_KEY` can be deleted from Vercel.
+* After pulling: run `npm install` (packages `xlsx`, `ai`, `@ai-sdk/groq`, `@ai-sdk/google` were removed).
+
 ## 8. After go-live
 
 

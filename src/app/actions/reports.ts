@@ -63,26 +63,6 @@ export async function generateDashboardData(configs: ChartConfig[]): Promise<Rec
   return computeDashboardData(supabase, user.id, list)
 }
 
-export async function debugPermissions() {
-  const supabase = createClient()
-  const { data: { user } } = await supabase.auth.getUser()
-  if (!user) return null
-
-  const { data: profile } = await supabase.from('profiles').select('*').eq('id', user.id).single()
-  const { data: scopeAll } = await (supabase.rpc as any)('has_permission', { req_permission: 'scope_all' })
-  const { data: viewAll } = await (supabase.rpc as any)('has_permission', { req_permission: 'view_all_clients' })
-  const { data: viewReports } = await (supabase.rpc as any)('has_permission', { req_permission: 'view_reports' })
-  const { data: scopeIds } = await (supabase.rpc as any)('get_users_in_my_scope', { p_user_id: user.id })
-  
-  return {
-    profile,
-    scopeAll,
-    viewAll,
-    viewReports,
-    scopeIds
-  }
-}
-
 import { createClient as createSupabaseClient } from '@supabase/supabase-js'
 import { getTenantAdmin } from '@/lib/supabase/tenant'
 

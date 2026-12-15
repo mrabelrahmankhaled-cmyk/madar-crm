@@ -46,7 +46,10 @@ export async function updatePersonalSettings(data: { fullName: string; password?
     return { success: false, error: 'Failed to update profile name.' }
   }
 
-  revalidatePath('/', 'layout')
+  // The name shows in the top bar. Re-rendering this page also re-renders its
+  // layout (so the new name appears at once); other pages are rendered fresh
+  // on every visit, so there is nothing else to invalidate.
+  revalidatePath('/settings/personal')
   return { success: true }
 }
 
