@@ -347,6 +347,24 @@ Each workspace enters its own Phone Number ID, WABA ID, permanent System User to
 
 W1 stores and verifies numbers only: incoming messages are acknowledged but not saved until W2, so don't connect a number that customers already use.
 
+## 7k. Inbound WhatsApp messages (W2)
+
+Migration `20260112000001_whatsapp_inbound.sql`. **Push it before the code** (the webhook calls the new functions and the settings page reads `default_owner_id`). If the code goes first, webhooks answer 500 and Meta retries them later, so nothing is lost, but the settings page fails until the migration is pushed.
+
+* `/api/webhook/whatsapp/<id>` stores every message and status of each webhook. A message is stored once per Meta id (wamid), so Meta's retries never duplicate it. The route answers 500 only when the database refused a message, and Meta then retries.
+* Images, voice notes, video, documents and stickers are downloaded from Meta (max `WA_MEDIA_MAX_BYTES`, default 20 MB) into the private `whatsapp_media` bucket at `<tenant_id>/inbound/<number id>/<yyyy-mm>/...`. A failed download keeps the message with a note in `error_details`.
+* Delivery statuses only move forward (a late "delivered" never replaces "read"); failures keep Meta's error code.
+* `chats.last_inbound_at` is the start of the 24-hour reply window.
+* Senders are matched to non-deleted leads of the same workspace (international number, +/00 forms, or a unique local number). Unknown senders stay unlinked unless the number has **auto create lead** on; the new lead goes to the number's "owner of new leads" (else the admin who connected it).
+
+Check after deploying: send a WhatsApp message to the connected number, then
+
+```sql
+SELECT c.customer_phone, c.lead_id, c.unread_count, c.last_inbound_at, m.content_type, m.media_url, m.error_details
+FROM messages m JOIN chats c ON c.id = m.chat_id
+WHERE m.sender_type = 'customer' ORDER BY m.created_at DESC LIMIT 5;
+```
+
 ## 8. After go-live
 
 

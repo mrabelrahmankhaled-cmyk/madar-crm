@@ -178,3 +178,91 @@ export async function activateNumber(input: {
     tokenExpiresAt,
   }
 }
+
+// ─────────────────────────────────────────────────────────────────────────────
+//  Inbound media (W2)
+// ─────────────────────────────────────────────────────────────────────────────
+
+/** Largest inbound file stored (bytes). WA_MEDIA_MAX_BYTES overrides (default 20 MB). */
+export function maxMediaBytes(): number {
+  const n = Number(process.env.WA_MEDIA_MAX_BYTES)
+  return Number.isFinite(n) && n > 0 ? n : 20 * 1024 * 1024
+}
+
+const MEDIA_HOST_SUFFIXES = ['fbsbx.com', 'facebook.com', 'fbcdn.net', 'whatsapp.net']
+
+/** Meta media URLs only (plus the configured Graph host, for tests). */
+function isAllowedMediaUrl(raw: string): boolean {
+  let u: URL
+  try {
+    u = new URL(raw)
+  } catch {
+    return false
+  }
+  const base = new URL(graphBase())
+  if (u.host === base.host && u.protocol === base.protocol) return true
+  if (u.protocol !== 'https:') return false
+  return MEDIA_HOST_SUFFIXES.some((s) => u.hostname === s || u.hostname.endsWith(`.${s}`))
+}
+
+export type MediaDownload =
+  | { ok: true; bytes: Uint8Array; mimeType: string }
+  | { ok: false; reason: 'too_large' | 'meta' | 'network' | 'bad_url'; message: string }
+
+/** GET /<media id> for the short-lived URL, then download it (size-capped). */
+export async function downloadMetaMedia(
+  mediaId: string,
+  creds: { accessToken: string; appSecret: string },
+): Promise<MediaDownload> {
+  const max = maxMediaBytes()
+  const tooLarge = (): MediaDownload => ({ ok: false, reason: 'too_large', message: `الملف أكبر من الحد المسموح (${Math.round(max / 1024 / 1024)} ميجابايت) ولم يُحفظ.` })
+
+  const info = await graphCall<{ url?: string; mime_type?: string; file_size?: number }>(
+    'GET', encodeURIComponent(mediaId), creds,
+  )
+  if (!info.ok) return { ok: false, reason: info.error.network ? 'network' : 'meta', message: graphErrorMessage(info.error) }
+  if (typeof info.data.file_size === 'number' && info.data.file_size > max) return tooLarge()
+  if (!info.data.url || !isAllowedMediaUrl(info.data.url)) {
+    return { ok: false, reason: 'bad_url', message: 'رابط الملف من ميتا غير صالح.' }
+  }
+
+  const ctrl = new AbortController()
+  const timer = setTimeout(() => ctrl.abort(), 30_000)
+  try {
+    const res = await fetch(info.data.url, {
+      headers: { Authorization: `Bearer ${creds.accessToken}` },
+      signal: ctrl.signal,
+      cache: 'no-store',
+    })
+    if (res.url && !isAllowedMediaUrl(res.url)) return { ok: false, reason: 'bad_url', message: 'رابط الملف من ميتا غير صالح.' }
+    if (!res.ok || !res.body) return { ok: false, reason: 'meta', message: 'تعذّر تنزيل الملف من ميتا.' }
+    const declared = Number(res.headers.get('content-length'))
+    if (Number.isFinite(declared) && declared > max) return tooLarge()
+
+    const reader = res.body.getReader()
+    const chunks: Uint8Array[] = []
+    let total = 0
+    for (;;) {
+      const { done, value } = await reader.read()
+      if (done) break
+      total += value.byteLength
+      if (total > max) {
+        ctrl.abort()
+        return tooLarge()
+      }
+      chunks.push(value)
+    }
+    const bytes = new Uint8Array(total)
+    let off = 0
+    for (const c of chunks) {
+      bytes.set(c, off)
+      off += c.byteLength
+    }
+    const mimeType = (info.data.mime_type || res.headers.get('content-type') || 'application/octet-stream').split(';')[0].trim()
+    return { ok: true, bytes, mimeType }
+  } catch {
+    return { ok: false, reason: 'network', message: 'تعذّر تنزيل الملف من ميتا.' }
+  } finally {
+    clearTimeout(timer)
+  }
+}

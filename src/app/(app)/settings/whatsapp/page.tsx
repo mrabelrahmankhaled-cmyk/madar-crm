@@ -1,7 +1,7 @@
 import { redirect } from 'next/navigation'
 import { getTenantAdmin, TenantAccessError } from '@/lib/supabase/tenant'
 import { isCredentialsKeyConfigured } from '@/lib/whatsapp/credentials'
-import { loadWhatsAppNumbers } from '@/lib/whatsapp/numbers'
+import { loadWhatsAppNumbers, loadWorkspaceMembers } from '@/lib/whatsapp/numbers'
 import MetaNumbersClient from './MetaNumbersClient'
 
 /**
@@ -31,6 +31,6 @@ export default async function WhatsAppNumbersPage() {
     )
   }
 
-  const numbers = await loadWhatsAppNumbers(ctx.admin)
-  return <MetaNumbersClient initialNumbers={numbers} keyConfigured={isCredentialsKeyConfigured()} />
+  const [numbers, members] = await Promise.all([loadWhatsAppNumbers(ctx.admin), loadWorkspaceMembers(ctx.admin)])
+  return <MetaNumbersClient initialNumbers={numbers} members={members} keyConfigured={isCredentialsKeyConfigured()} />
 }

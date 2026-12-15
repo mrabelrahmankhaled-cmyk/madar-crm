@@ -58,6 +58,8 @@ const saveSchema = z.object({
   access_token: z.union([z.literal(''), tokenField]).optional(),
   app_secret: z.union([z.literal(''), secretField]).optional(),
   auto_create_lead: z.boolean().default(false),
+  // Owner of auto-created leads ('' = automatic: the admin who connected the number).
+  default_owner_id: z.union([z.literal(''), z.string().regex(UUID_RE)]).optional(),
 })
 
 export type SaveWhatsAppNumberInput = z.input<typeof saveSchema>
@@ -93,6 +95,11 @@ export async function saveWhatsAppNumber(input: SaveWhatsAppNumberInput): Promis
   const admin = ctx.admin as any
   const token = v.access_token || ''
   const secret = v.app_secret || ''
+  const defaultOwner = v.default_owner_id || null
+  if (defaultOwner) {
+    const { data: member } = await admin.from('profiles').select('id').eq('id', defaultOwner).maybeSingle()
+    if (!member) return { success: false, error: 'راجع الخانات المظللة.', fieldErrors: { default_owner_id: 'الموظف غير موجود في هذه الشركة.' } }
+  }
 
   try {
     // ── New number ──────────────────────────────────────────────────────────
@@ -104,6 +111,7 @@ export async function saveWhatsAppNumber(input: SaveWhatsAppNumberInput): Promis
           meta_phone_number_id: v.phone_number_id,
           waba_id: v.waba_id,
           auto_create_lead: v.auto_create_lead,
+          default_owner_id: defaultOwner,
           status: 'pending',
         })
         .select('id')
@@ -143,6 +151,7 @@ export async function saveWhatsAppNumber(input: SaveWhatsAppNumberInput): Promis
       meta_phone_number_id: v.phone_number_id,
       waba_id: v.waba_id,
       auto_create_lead: v.auto_create_lead,
+      default_owner_id: defaultOwner,
       updated_at: new Date().toISOString(),
     }
     if (idsChanged || credsChanged) {

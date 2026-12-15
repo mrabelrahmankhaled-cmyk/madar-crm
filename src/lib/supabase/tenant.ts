@@ -38,7 +38,12 @@ const GLOBAL_TABLES = new Set(['permissions', 'tenants'])
  * client always passes its own tenant. Any other RPC must go through the
  * signed-in user's RLS client.
  */
-const SERVICE_RPCS = new Set(['mgr_daily_snapshot_service', 'ai_consume_for_tenant'])
+const SERVICE_RPCS = new Set([
+  'mgr_daily_snapshot_service',
+  'ai_consume_for_tenant',
+  'wa_ingest_inbound_message',
+  'wa_apply_status',
+])
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
@@ -266,4 +271,23 @@ export async function tenantForPhoneAccountId(phoneAccountId: string): Promise<s
     .eq('is_deleted', false)
     .maybeSingle()
   return data?.tenant_id ?? null
+}
+
+/**
+ * Upload a file into this workspace's folder of a private storage bucket
+ * (service role; the tenant admin client blocks .storage). The path must start
+ * with "<tenantId>/" so one workspace can never write into another's folder.
+ */
+export async function uploadWorkspaceFile(
+  tenantId: string,
+  bucket: string,
+  path: string,
+  body: Uint8Array,
+  contentType: string,
+): Promise<{ error: string | null }> {
+  if (!UUID_RE.test(tenantId) || !path.startsWith(`${tenantId}/`) || path.includes('..')) {
+    return { error: 'path outside the workspace folder' }
+  }
+  const { error } = await rawServiceClient().storage.from(bucket).upload(path, body, { contentType, upsert: true })
+  return { error: error ? error.message : null }
 }

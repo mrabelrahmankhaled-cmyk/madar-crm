@@ -1,17 +1,23 @@
 import { NextRequest, NextResponse } from 'next/server'
 import crypto from 'crypto'
-import { createTenantAdminClient, tenantForPhoneAccountId } from '@/lib/supabase/tenant'
+import { createTenantAdminClient, tenantForPhoneAccountId, uploadWorkspaceFile } from '@/lib/supabase/tenant'
 import { decryptCredential } from '@/lib/whatsapp/credentials'
+import { processWebhook } from '@/lib/whatsapp/inbound'
+import { WHATSAPP_MEDIA_BUCKET } from '@/lib/whatsapp/media'
 
 /**
  * Webhook of ONE WhatsApp number: /api/webhook/whatsapp/<phone_accounts.id>
  * Each number has its own verify token and Meta app secret (encrypted in
  * phone_account_credentials).
  *
- * W1: verification handshake (GET) and signature check (POST).
- * W2: message processing.
+ * GET: verification handshake. POST: signature check, then every message and
+ * status of the payload (lib/whatsapp/inbound.ts). Returns 500 only when a
+ * message could not be stored, so Meta retries (storage is idempotent on wamid).
  */
 export const dynamic = 'force-dynamic'
+export const maxDuration = 60
+
+const MAX_BODY_BYTES = 1024 * 1024
 
 const forbidden = () => NextResponse.json({ error: 'Forbidden' }, { status: 403 })
 
@@ -27,11 +33,11 @@ async function loadAccount(accountId: string) {
   const admin = createTenantAdminClient(tenantId) as any
   const { data: cred } = await admin
     .from('phone_account_credentials')
-    .select('app_secret_enc, verify_token_enc')
+    .select('app_secret_enc, verify_token_enc, access_token_enc')
     .eq('phone_account_id', accountId)
     .maybeSingle()
   if (!cred) return null
-  return { admin, cred }
+  return { admin, cred, tenantId }
 }
 
 export async function GET(request: NextRequest, { params }: { params: { accountId: string } }) {
@@ -60,7 +66,10 @@ export async function GET(request: NextRequest, { params }: { params: { accountI
 }
 
 export async function POST(request: NextRequest, { params }: { params: { accountId: string } }) {
+  const declared = Number(request.headers.get('content-length'))
+  if (Number.isFinite(declared) && declared > MAX_BODY_BYTES) return NextResponse.json({ error: 'Too large' }, { status: 413 })
   const rawBody = await request.text()
+  if (rawBody.length > MAX_BODY_BYTES) return NextResponse.json({ error: 'Too large' }, { status: 413 })
   const signature = request.headers.get('x-hub-signature-256')
   if (!signature?.startsWith('sha256=')) return NextResponse.json({ error: 'Invalid signature' }, { status: 401 })
 
@@ -79,6 +88,40 @@ export async function POST(request: NextRequest, { params }: { params: { account
     return NextResponse.json({ error: 'Invalid signature' }, { status: 401 })
   }
 
-  // Message processing arrives in W2. Acknowledge so Meta does not retry.
-  return NextResponse.json({ received: true }, { status: 200 })
+  let body: any
+  try {
+    body = JSON.parse(rawBody)
+  } catch {
+    return NextResponse.json({ received: true }, { status: 200 }) // signed but unreadable: nothing to retry
+  }
+
+  const { data: account } = await acc.admin
+    .from('phone_accounts')
+    .select('meta_phone_number_id')
+    .eq('id', params.accountId)
+    .eq('is_deleted', false)
+    .maybeSingle()
+  if (!account?.meta_phone_number_id) return NextResponse.json({ received: true }, { status: 200 })
+
+  let creds: { accessToken: string; appSecret: string } | null = null
+  if (acc.cred.access_token_enc) {
+    try {
+      creds = { accessToken: decryptCredential(acc.cred.access_token_enc, params.accountId, 'access_token'), appSecret }
+    } catch {
+      creds = null // messages are still stored; media gets an error note
+    }
+  }
+
+  const summary = await processWebhook(body, {
+    tenantId: acc.tenantId,
+    accountId: params.accountId,
+    metaPhoneNumberId: String(account.meta_phone_number_id),
+    creds,
+    admin: acc.admin,
+    upload: (path, bytes, type) => uploadWorkspaceFile(acc.tenantId, WHATSAPP_MEDIA_BUCKET, path, bytes, type),
+  })
+  if (summary.messages || summary.statuses) {
+    console.log(JSON.stringify({ scope: 'wa_webhook', event: 'processed', account: params.accountId, ...summary }))
+  }
+  return NextResponse.json({ received: true }, { status: summary.errors > 0 ? 500 : 200 })
 }

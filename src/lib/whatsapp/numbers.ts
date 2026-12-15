@@ -14,6 +14,7 @@ export type WhatsAppNumberView = {
   quality_rating: string | null
   status: 'active' | 'pending' | 'inactive' | 'suspended'
   auto_create_lead: boolean
+  default_owner_id: string | null
   webhook_subscribed: boolean
   webhook_verified_at: string | null
   last_verified_at: string | null
@@ -27,7 +28,7 @@ export type WhatsAppNumberView = {
 
 export const NUMBER_COLUMNS =
   'id, display_name, phone_number, meta_phone_number_id, waba_id, verified_name, quality_rating, status, ' +
-  'auto_create_lead, webhook_subscribed, webhook_verified_at, last_verified_at, last_error, created_at'
+  'auto_create_lead, default_owner_id, webhook_subscribed, webhook_verified_at, last_verified_at, last_error, created_at'
 
 /** Public base URL of the app (NEXT_PUBLIC_SITE_URL, else the request host). */
 export function siteUrl(): string {
@@ -78,4 +79,12 @@ export async function loadWhatsAppNumbers(admin: any): Promise<WhatsAppNumberVie
       callback_url: webhookUrlFor(a.id),
     } as WhatsAppNumberView
   })
+}
+
+export type WorkspaceMember = { id: string; full_name: string }
+
+/** Active members (owner choices for auto-created leads). */
+export async function loadWorkspaceMembers(admin: any): Promise<WorkspaceMember[]> {
+  const { data } = await admin.from('profiles').select('id, full_name').eq('is_active', true).order('full_name')
+  return ((data ?? []) as any[]).map((p) => ({ id: p.id, full_name: p.full_name || 'بدون اسم' }))
 }

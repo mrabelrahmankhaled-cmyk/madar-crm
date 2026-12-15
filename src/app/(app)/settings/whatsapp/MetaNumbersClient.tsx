@@ -9,9 +9,9 @@ import {
   activateWhatsAppNumber, regenerateVerifyToken, removeWhatsAppNumber, saveWhatsAppNumber,
   listWhatsAppNumbers,
 } from '@/app/actions/whatsappNumbers'
-import type { WhatsAppNumberView } from '@/lib/whatsapp/numbers'
+import type { WhatsAppNumberView, WorkspaceMember } from '@/lib/whatsapp/numbers'
 
-type Props = { initialNumbers: WhatsAppNumberView[]; keyConfigured: boolean }
+type Props = { initialNumbers: WhatsAppNumberView[]; members: WorkspaceMember[]; keyConfigured: boolean }
 
 type FormState = {
   id?: string
@@ -21,10 +21,11 @@ type FormState = {
   access_token: string
   app_secret: string
   auto_create_lead: boolean
+  default_owner_id: string
 }
 
 const EMPTY_FORM: FormState = {
-  display_name: '', phone_number_id: '', waba_id: '', access_token: '', app_secret: '', auto_create_lead: false,
+  display_name: '', phone_number_id: '', waba_id: '', access_token: '', app_secret: '', auto_create_lead: false, default_owner_id: '',
 }
 
 const QUALITY: Record<string, { label: string; cls: string }> = {
@@ -121,15 +122,18 @@ function Requirements({ open }: { open: boolean }) {
 
 function Field(props: {
   label: string; name: keyof FormState; value: string; onChange: (v: string) => void
-  error?: string; placeholder?: string; type?: string; hint?: string; ltr?: boolean
+  error?: string; placeholder?: string; type?: string; hint?: string; ltr?: boolean; secret?: boolean
 }) {
   return (
     <label className="block">
       <span className="mb-1 block text-xs font-semibold text-ink">{props.label}</span>
       <input
         name={props.name} type={props.type ?? 'text'} value={props.value} placeholder={props.placeholder}
-        onChange={(e) => props.onChange(e.target.value)} autoComplete="off" spellCheck={false}
+        onChange={(e) => props.onChange(e.target.value)} spellCheck={false}
         dir={props.ltr ? 'ltr' : undefined}
+        // Secrets: never let the browser / password managers fill the Madar login password here.
+        autoComplete={props.secret ? 'new-password' : 'off'}
+        {...(props.secret ? { 'data-1p-ignore': 'true', 'data-lpignore': 'true', 'data-bwignore': 'true', 'data-form-type': 'other' } : {})}
         className={`w-full rounded-xl border bg-surface px-3 py-2.5 text-sm text-ink outline-none focus:ring-2 focus:ring-emerald-500/30 ${props.error ? 'border-red-400' : 'border-line'}`}
       />
       {props.hint && !props.error && <span className="mt-1 block text-xs text-muted">{props.hint}</span>}
@@ -138,8 +142,9 @@ function Field(props: {
   )
 }
 
-function NumberForm({ initial, editing, onCancel, onSaved }: {
-  initial: FormState; editing: WhatsAppNumberView | null; onCancel: () => void; onSaved: (id: string) => void
+function NumberForm({ initial, editing, members, onCancel, onSaved }: {
+  initial: FormState; editing: WhatsAppNumberView | null; members: WorkspaceMember[]
+  onCancel: () => void; onSaved: (id: string) => void
 }) {
   const [f, setF] = useState<FormState>(initial)
   const [errors, setErrors] = useState<Record<string, string>>({})
@@ -173,12 +178,12 @@ function NumberForm({ initial, editing, onCancel, onSaved }: {
         <Field label="Phone Number ID" name="phone_number_id" value={f.phone_number_id} onChange={set('phone_number_id')} error={errors.phone_number_id} ltr hint="من WhatsApp ← API Setup في تطبيقك" />
         <Field label="WhatsApp Business Account ID (WABA ID)" name="waba_id" value={f.waba_id} onChange={set('waba_id')} error={errors.waba_id} ltr />
         <Field
-          label="Permanent Access Token" name="access_token" type="password" value={f.access_token} onChange={set('access_token')} error={errors.access_token} ltr
+          label="Permanent Access Token" name="access_token" type="password" secret value={f.access_token} onChange={set('access_token')} error={errors.access_token} ltr
           placeholder={editing?.access_token_hint ? `محفوظ (${editing.access_token_hint})` : 'EAA...'}
           hint={editing ? 'اتركه فارغًا للإبقاء على الـ Token الحالي.' : 'Token مستخدم النظام الدائم، وليس المؤقت.'}
         />
         <Field
-          label="App Secret" name="app_secret" type="password" value={f.app_secret} onChange={set('app_secret')} error={errors.app_secret} ltr
+          label="App Secret" name="app_secret" type="password" secret value={f.app_secret} onChange={set('app_secret')} error={errors.app_secret} ltr
           placeholder={editing?.app_secret_hint ? `محفوظ (${editing.app_secret_hint})` : ''}
           hint={editing ? 'اتركه فارغًا للإبقاء على القيمة الحالية.' : 'App settings ← Basic ← App Secret'}
         />
@@ -198,6 +203,20 @@ function NumberForm({ initial, editing, onCancel, onSaved }: {
           </span>
         </span>
       </label>
+
+      {f.auto_create_lead && (
+        <label className="mt-3 block">
+          <span className="mb-1 block text-xs font-semibold text-ink">مالك العملاء الجدد</span>
+          <select
+            name="default_owner_id" value={f.default_owner_id} onChange={(e) => setF((s) => ({ ...s, default_owner_id: e.target.value }))}
+            className={`w-full rounded-xl border bg-surface px-3 py-2.5 text-sm text-ink ${errors.default_owner_id ? 'border-red-400' : 'border-line'}`}
+          >
+            <option value="">تلقائي (مسؤول واتساب الذي ربط الرقم)</option>
+            {members.map((m) => <option key={m.id} value={m.id}>{m.full_name}</option>)}
+          </select>
+          {errors.default_owner_id && <span className="mt-1 block text-xs font-semibold text-red-700">{errors.default_owner_id}</span>}
+        </label>
+      )}
 
       {formError && <p role="alert" className="mt-4 rounded-xl bg-red-500/10 p-3 text-sm font-semibold text-red-700">{formError}</p>}
 
@@ -326,7 +345,7 @@ function NumberCard({ n, onEdit, onChanged }: {
   )
 }
 
-export default function MetaNumbersClient({ initialNumbers, keyConfigured }: Props) {
+export default function MetaNumbersClient({ initialNumbers, members, keyConfigured }: Props) {
   const [numbers, setNumbers] = useState(initialNumbers)
   const [form, setForm] = useState<{ initial: FormState; editing: WhatsAppNumberView | null } | null>(null)
   const [refreshing, start] = useTransition()
@@ -341,7 +360,7 @@ export default function MetaNumbersClient({ initialNumbers, keyConfigured }: Pro
     editing: n,
     initial: {
       id: n.id, display_name: n.display_name, phone_number_id: n.meta_phone_number_id ?? '', waba_id: n.waba_id ?? '',
-      access_token: '', app_secret: '', auto_create_lead: n.auto_create_lead,
+      access_token: '', app_secret: '', auto_create_lead: n.auto_create_lead, default_owner_id: n.default_owner_id ?? '',
     },
   })
 
@@ -382,6 +401,7 @@ export default function MetaNumbersClient({ initialNumbers, keyConfigured }: Pro
             key={form.editing?.id ?? 'new'}
             initial={form.initial}
             editing={form.editing}
+            members={members}
             onCancel={() => setForm(null)}
             onSaved={() => { setForm(null); refresh() }}
           />
