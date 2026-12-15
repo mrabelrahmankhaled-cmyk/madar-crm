@@ -1,5 +1,6 @@
 'use server'
 
+import { canManageSettings } from '@/lib/auth/canManageSettings'
 import { revalidatePath, revalidateTag } from 'next/cache'
 import { createClient } from '@/lib/supabase/server'
 import {
@@ -26,8 +27,7 @@ async function checkManageSettingsPerm(): Promise<boolean> {
   const { data: { user } } = await supabase.auth.getUser()
   if (!user) return false
 
-  const { data: hasPerm } = await (supabase.rpc as any)('has_permission', { req_permission: 'manage_settings' })
-  return !!hasPerm
+  return canManageSettings(supabase)
 }
 
 // ─────────────────────────────────────────────────────────────────────────────

@@ -1,3 +1,4 @@
+import { canManageSettings } from '@/lib/auth/canManageSettings'
 import { NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
 import { format } from 'date-fns'
@@ -13,8 +14,7 @@ export async function GET() {
   }
 
   // 2. Check Permission
-  const { data: hasPerm } = await (supabase.rpc as any)('has_permission', { req_permission: 'manage_settings' })
-  if (!hasPerm) {
+  if (!(await canManageSettings(supabase))) {
     return NextResponse.json({ error: 'Forbidden. Admin access required.' }, { status: 403 })
   }
 

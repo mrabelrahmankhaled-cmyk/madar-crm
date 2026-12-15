@@ -53,7 +53,7 @@ export default async function LeadProfilePage({ params }: LeadProfilePageProps) 
     .eq('entity_id', params.id)
     .order('created_at', { ascending: false })
 
-  if (userRole === 'SALES_SUPERVISOR' || canManageSettings) {
+  if (userRole === 'SALES_SUPERVISOR' || userRole === 'ADMIN' || canManageSettings) {
     const adminSupabase = (await getTenantAdmin()).admin as any
     auditLogsQuery = adminSupabase
       .from('audit_logs')
