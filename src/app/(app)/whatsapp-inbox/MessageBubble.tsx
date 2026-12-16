@@ -1,314 +1,112 @@
 'use client'
 
-import { useSignedMediaUrl } from '@/lib/whatsapp/useSignedMediaUrl'
 import { useState } from 'react'
-import { Check, CheckCheck, Clock, FileText, AlertTriangle } from 'lucide-react'
-import type { Message, MsgContentType } from './types'
+import { AlertTriangle, Check, CheckCheck, Clock, FileText, MapPin, User } from 'lucide-react'
+import { useSignedMediaUrl } from '@/lib/whatsapp/useSignedMediaUrl'
 import { APP_LOCALE, APP_TIME_ZONE } from '@/lib/format/locale'
+import type { Message, MsgDeliveryStatus } from './types'
 
-// ─────────────────────────────────────────────────────────────────────────────
-//  MessageBubble
-//
-//  Displays a single message in the chat window.
-//
-//  ALIGNMENT CONVENTION (the messages container has dir="ltr"):
-//    Agent    → justify-end   → bubble appears on the RIGHT (your own messages)
-//    Customer → justify-start → bubble appears on the LEFT  (incoming messages)
-//
-//  Inner bubble text keeps dir="rtl" so Arabic reads right-to-left inside.
-//
-//  CONTENT RENDERING (driven by content_type — the canonical DB enum):
-//    text     → plain text body
-//    image    → <img> with lazy loading + caption
-//    audio    → <audio controls>
-//    video    → <video controls> + caption
-//    document → styled download link with FileText icon
-//    sticker  → rendered as image (stickers are WebP)
-//    *        → generic [مرفق] fallback or text_body if present
-// ─────────────────────────────────────────────────────────────────────────────
-
-interface Props {
-  message: Message
-  contactName?: string | null
+const STATUS: Record<MsgDeliveryStatus, { label: string; icon: React.ReactNode }> = {
+  pending: { label: 'قيد الإرسال', icon: <Clock size={13} /> },
+  sent: { label: 'أُرسلت', icon: <Check size={13} /> },
+  delivered: { label: 'وصلت', icon: <CheckCheck size={13} /> },
+  read: { label: 'قُرئت', icon: <CheckCheck size={13} className="text-sky-500" /> },
+  failed: { label: 'فشل الإرسال', icon: <AlertTriangle size={13} className="text-red-600" /> },
 }
 
-// ─────────────────────────────────────────────────────────────────────────────
-//  Sub-components
-// ─────────────────────────────────────────────────────────────────────────────
-
-/** Shown whenever media_url is null or empty — backend upload likely failed. */
-function MediaUnavailable() {
-  return (
-    <div className="flex items-center gap-2 rounded-lg bg-zinc-100 px-3 py-2.5 text-xs font-medium text-red-700">
-      <AlertTriangle size={13} className="shrink-0" />
-      <span>الوسائط غير متاحة</span>
-    </div>
-  )
+function time(iso: string) {
+  return new Date(iso).toLocaleTimeString(APP_LOCALE, { hour: '2-digit', minute: '2-digit', timeZone: APP_TIME_ZONE })
 }
 
-/** Caption line rendered below image / video. */
-function Caption({ text }: { text: string }) {
-  return (
-    <p
-      className="mt-1.5 whitespace-pre-wrap break-words text-xs leading-relaxed opacity-80"
-      style={{ wordBreak: 'break-word' }}
-    >
-      {text}
-    </p>
-  )
-}
-
-// ─────────────────────────────────────────────────────────────────────────────
-//  MediaContent — renders the correct element per content_type
-// ─────────────────────────────────────────────────────────────────────────────
-
-interface MediaContentProps {
-  contentType: MsgContentType
-  mediaUrl: string | null
-  mediaCaption: string | null
-  textBody: string | null
-  isAgent: boolean
-}
-
-function MediaContent({
-  contentType,
-  mediaUrl: storedMediaUrl,
-  mediaCaption,
-  textBody,
-  isAgent,
-}: MediaContentProps) {
-  const [imgLoaded, setImgLoaded] = useState(false)
-  const [imgError, setImgError] = useState(false)
-  // Private bucket: stored references are turned into short-lived signed URLs.
-  const { url: mediaUrl, loading: mediaLoading } = useSignedMediaUrl(storedMediaUrl)
-
-  if (storedMediaUrl && mediaLoading) {
+function Media({ m }: { m: Message }) {
+  const { url, loading } = useSignedMediaUrl(m.media_url)
+  const [broken, setBroken] = useState(false)
+  const note = m.error_details?.media_error as string | undefined
+  if (!m.media_url) {
     return (
-      <div className="flex h-24 w-full animate-pulse items-center justify-center rounded-xl bg-zinc-100">
-        <span className="text-xs text-muted">جاري التحميل…</span>
+      <div className="flex items-center gap-2 rounded-lg bg-zinc-100 px-3 py-2 text-xs font-medium text-red-700">
+        <AlertTriangle size={13} className="shrink-0" />{note ?? 'الوسائط غير متاحة'}
       </div>
     )
   }
-
-  // Guard: no URL → always show unavailable
-  if (!mediaUrl) {
-    return <MediaUnavailable />
+  if (loading) return <div className="h-24 w-56 animate-pulse rounded-xl bg-zinc-100" aria-label="جاري تحميل الوسائط" />
+  if (!url || broken) return <div className="rounded-lg bg-zinc-100 px-3 py-2 text-xs text-red-700">تعذّر عرض الملف</div>
+  switch (m.content_type) {
+    case 'image':
+    case 'sticker':
+      // eslint-disable-next-line @next/next/no-img-element
+      return <img src={url} alt={m.media_caption ?? 'صورة'} onError={() => setBroken(true)} className={`${m.content_type === 'sticker' ? 'h-32 w-32 object-contain' : 'max-h-72 w-full rounded-xl object-cover'}`} />
+    case 'video':
+      return <video src={url} controls preload="metadata" className="max-h-72 w-full rounded-xl" />
+    case 'audio':
+      return <audio src={url} controls preload="metadata" className="w-64 max-w-full" />
+    default:
+      return (
+        <a href={url} target="_blank" rel="noopener noreferrer" className="flex items-center gap-2 rounded-lg bg-black/5 px-3 py-2 text-sm underline-offset-2 hover:underline">
+          <FileText size={16} />{(m.metadata?.filename as string) || 'مستند'}
+        </a>
+      )
   }
-
-  // ── image / sticker ────────────────────────────────────────────────────────
-  if (contentType === 'image' || contentType === 'sticker') {
-    return (
-      <div className="overflow-hidden rounded-xl">
-        {/* Skeleton shown while image loads */}
-        {!imgLoaded && !imgError && (
-          <div className="flex h-40 w-full animate-pulse items-center justify-center rounded-xl bg-zinc-100">
-            <span className="text-xs text-muted">جاري التحميل…</span>
-          </div>
-        )}
-
-        {imgError ? (
-          <MediaUnavailable />
-        ) : (
-          // eslint-disable-next-line @next/next/no-img-element
-          <img
-            src={mediaUrl}
-            alt={mediaCaption ?? 'مرفق صورة'}
-            className={`max-h-72 w-full rounded-xl object-cover transition-opacity duration-300 ${
-              imgLoaded ? 'opacity-100' : 'opacity-0 absolute'
-            }`}
-            loading="lazy"
-            onLoad={() => setImgLoaded(true)}
-            onError={() => { setImgError(true); setImgLoaded(true) }}
-          />
-        )}
-
-        {mediaCaption && imgLoaded && !imgError && (
-          <Caption text={mediaCaption} />
-        )}
-      </div>
-    )
-  }
-
-  // ── audio ──────────────────────────────────────────────────────────────────
-  if (contentType === 'audio') {
-    return (
-      <div className="px-1 py-1">
-        {/* eslint-disable-next-line jsx-a11y/media-has-caption */}
-        <audio
-          controls
-          src={mediaUrl}
-          className="h-9 max-w-[220px]"
-          style={{ colorScheme: 'dark' }}
-        />
-      </div>
-    )
-  }
-
-  // ── video ──────────────────────────────────────────────────────────────────
-  if (contentType === 'video') {
-    return (
-      <div className="overflow-hidden rounded-xl">
-        {/* eslint-disable-next-line jsx-a11y/media-has-caption */}
-        <video
-          controls
-          src={mediaUrl}
-          className="max-h-72 w-full rounded-xl bg-black"
-        />
-        {mediaCaption && <Caption text={mediaCaption} />}
-      </div>
-    )
-  }
-
-  // ── document ───────────────────────────────────────────────────────────────
-  if (contentType === 'document') {
-    const label = textBody ?? mediaCaption ?? 'مستند'
-    return (
-      <a
-        href={mediaUrl}
-        target="_blank"
-        rel="noopener noreferrer"
-        className={`
-          flex items-center gap-2.5 rounded-lg px-3 py-2.5 text-xs font-medium
-          ring-1 transition-opacity hover:opacity-80
-          ${
-            isAgent
-              ? 'bg-surface/60 text-ink ring-line'
-              : 'bg-surface/10 text-ink ring-line'
-          }
-        `}
-      >
-        <FileText size={16} className="shrink-0" />
-        <span className="truncate max-w-[160px]">{label}</span>
-      </a>
-    )
-  }
-
-  // ── fallback for all other types (location, contact_card, etc.) ────────────
-  return (
-    <div className="flex items-center justify-center rounded-lg bg-zinc-100 px-3 py-2.5 text-xs font-semibold">
-      [مرفق]
-    </div>
-  )
 }
 
-// ─────────────────────────────────────────────────────────────────────────────
-//  DeliveryIcon — tick icons for outbound message status
-// ─────────────────────────────────────────────────────────────────────────────
-
-function DeliveryIcon({ status }: { status: Message['delivery_status'] }) {
-  if (status === 'pending')   return <Clock     size={11} className="text-zinc-500" />
-  if (status === 'sent')      return <Check     size={13} className="text-muted" />
-  if (status === 'delivered') return <CheckCheck size={13} className="text-muted" />
-  if (status === 'read')      return <CheckCheck size={13} className="text-primary-ink" />
-  if (status === 'failed')    return <span className="text-red-600" title="فشل الإرسال">!</span>
-  return null
-}
-
-// ─────────────────────────────────────────────────────────────────────────────
-//  MEDIA_TYPES — content types that have a dedicated media renderer
-// ─────────────────────────────────────────────────────────────────────────────
-const MEDIA_CONTENT_TYPES = new Set<MsgContentType>([
-  'image', 'audio', 'video', 'document', 'sticker',
-  'location', 'contact_card',
-])
-
-// ─────────────────────────────────────────────────────────────────────────────
-//  MessageBubble — main export
-// ─────────────────────────────────────────────────────────────────────────────
-
-export default function MessageBubble({ message, contactName }: Props) {
-  const isAgent  = message.sender_type === 'agent'
-  const isSystem = message.sender_type === 'system'
-
-  const isMediaMessage = MEDIA_CONTENT_TYPES.has(message.content_type)
-  const isTextMessage  = message.content_type === 'text' || !isMediaMessage
-
-  // Time formatting (e.g. "10:30 م")
-  const time = new Date(message.sent_at).toLocaleTimeString(APP_LOCALE, { timeZone: APP_TIME_ZONE, 
-    hour: '2-digit',
-    minute: '2-digit',
-  })
-
-  // ── System messages (e.g. "Chat closed") ────────────────────────────────────
-  if (isSystem) {
-    return (
-      <div className="my-4 flex justify-center">
-        <div className="rounded-xl bg-surface px-4 py-2 text-[11px] font-medium text-muted ring-1 ring-line">
-          {message.text_body}
+function Body({ m }: { m: Message }) {
+  switch (m.content_type) {
+    case 'image': case 'video': case 'audio': case 'document': case 'sticker':
+      return (
+        <>
+          <Media m={m} />
+          {m.media_caption && <p className="mt-1.5 whitespace-pre-wrap break-words text-sm">{m.media_caption}</p>}
+        </>
+      )
+    case 'location': {
+      const loc = m.metadata?.location ?? {}
+      const href = loc.latitude != null ? `https://maps.google.com/?q=${loc.latitude},${loc.longitude}` : null
+      return (
+        <div className="flex items-start gap-2 text-sm">
+          <MapPin size={16} className="mt-0.5 shrink-0" />
+          <span>
+            {m.text_body || 'موقع'}
+            {href && <a href={href} target="_blank" rel="noopener noreferrer" className="block text-xs underline">فتح الخريطة</a>}
+          </span>
         </div>
-      </div>
-    )
-  }
-
-  // ── Agent / Customer messages ────────────────────────────────────────────────
-  return (
-    <div className={`flex w-full items-end gap-1 ${isAgent ? 'justify-end' : 'justify-start'}`}>
-
-      {/* Bubble column: sender label + bubble */}
-      <div
-        className={`
-          flex max-w-[85%] sm:max-w-[75%] md:max-w-[65%] lg:max-w-[50%]
-          flex-col gap-1
-          ${isAgent ? 'items-end' : 'items-start'}
-        `}
-      >
-        {/* Sender label */}
-        <span className="px-1 text-[10px] text-zinc-500">
-          {isAgent ? 'الموظف' : (contactName ?? message.sender_type)}
-        </span>
-
-        {/* Bubble */}
-        <div
-          dir="rtl"
-          className={`
-            relative w-full px-3 py-2 text-sm shadow-sm
-            ${
-              isAgent
-                ? 'rounded-2xl rounded-br-sm bg-zinc-100 text-ink'
-                : 'rounded-2xl rounded-bl-sm bg-primary-solid text-white'
-            }
-          `}
-        >
-          {/* ── Media content ─────────────────────────────────────────────── */}
-          {isMediaMessage && (
-            <div className="mb-2">
-              <MediaContent
-                contentType={message.content_type}
-                mediaUrl={message.media_url}
-                mediaCaption={message.media_caption}
-                textBody={message.text_body}
-                isAgent={isAgent}
-              />
-            </div>
-          )}
-
-          {/* ── Text body (shown for text messages; also shown alongside media
-                when text_body exists — e.g., a document with a note) ─────── */}
-          {isTextMessage && message.text_body && (
-            <p
-              className="whitespace-pre-wrap break-words leading-relaxed"
-              style={{ wordBreak: 'break-word' }}
-            >
-              {message.text_body}
-            </p>
-          )}
-
-          {/* ── Metadata footer: timestamp + delivery tick ─────────────────── */}
-          <div
-            className={`
-              mt-1 flex items-center justify-end gap-1.5 text-[9px] font-medium
-              ${isAgent ? 'text-muted' : 'text-ink'}
-            `}
-          >
-            <span dir="ltr">{time}</span>
-
-            {isAgent && (
-              <span className="flex shrink-0 items-center justify-center">
-                <DeliveryIcon status={message.delivery_status} />
-              </span>
-            )}
-          </div>
+      )
+    }
+    case 'contact_card':
+      return <div className="flex items-center gap-2 text-sm"><User size={16} />{m.text_body || 'جهة اتصال'}</div>
+    case 'reaction':
+      return <div className="text-2xl leading-none">{m.text_body || '—'}</div>
+    case 'template':
+      return (
+        <div>
+          <div className="mb-1 text-[11px] font-semibold opacity-70">قالب: {m.template_name}</div>
+          <p className="whitespace-pre-wrap break-words text-sm">{m.text_body}</p>
         </div>
+      )
+    case 'unsupported':
+      return <p className="text-sm italic opacity-80">{m.text_body || 'رسالة غير مدعومة'}</p>
+    default:
+      return <p className="whitespace-pre-wrap break-words text-sm">{m.text_body}</p>
+  }
+}
+
+export default function MessageBubble({ m, members }: { m: Message; members: Record<string, string> }) {
+  const mine = m.sender_type !== 'customer'
+  const status = m.delivery_status ? STATUS[m.delivery_status] : null
+  const failure = m.delivery_status === 'failed'
+    ? (m.error_details?.message as string) || (m.error_details?.title as string) || 'رفضت ميتا الرسالة'
+    : null
+  const author = m.sent_by_user_id ? members[m.sent_by_user_id] ?? 'موظف' : null
+
+  return (
+    <div className={`flex ${mine ? 'justify-start' : 'justify-end'}`} data-message-id={m.id} data-status={m.delivery_status ?? ''}>
+      <div className={`max-w-[80%] rounded-2xl px-3.5 py-2 shadow-sm ${mine ? 'rounded-ss-md bg-emerald-50 text-ink ring-1 ring-emerald-600/15' : 'rounded-se-md bg-surface text-ink ring-1 ring-line'}`}>
+        {mine && author && <div className="mb-1 text-[11px] font-semibold text-emerald-800">ردّ بواسطة: {author}</div>}
+        <Body m={m} />
+        <div className="mt-1 flex items-center justify-end gap-1.5 text-[11px] text-muted">
+          <span>{time(m.sent_at)}</span>
+          {mine && status && <span title={status.label} aria-label={status.label} className="inline-flex items-center">{status.icon}</span>}
+        </div>
+        {failure && <p role="alert" className="mt-1 rounded-lg bg-red-500/10 px-2 py-1 text-xs font-semibold text-red-700">{failure}</p>}
       </div>
     </div>
   )

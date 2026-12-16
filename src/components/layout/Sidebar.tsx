@@ -14,6 +14,7 @@ import {
   CreditCard,
   Sparkles,
   FileText,
+  MessageCircle,
 } from 'lucide-react'
 import type { AppRole } from '@/types/database'
 
@@ -94,6 +95,8 @@ interface SidebarProps {
   urgentTaskCount?: number
   dynamicRoleName?: string
   canManageUsers?: boolean
+  /** view_whatsapp_chats, manage_whatsapp or legacy ADMIN */
+  canUseWhatsApp?: boolean
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -105,6 +108,7 @@ export default function Sidebar({
   urgentTaskCount = 0,
   dynamicRoleName,
   canManageUsers = false,
+  canUseWhatsApp = false,
 }: SidebarProps) {
   const pathname = usePathname()
 
@@ -119,6 +123,16 @@ export default function Sidebar({
     }
     return !item.roles || item.roles.includes(userRole)
   })
+
+  if (canUseWhatsApp) {
+    // After "My tasks"
+    visibleItems.splice(Math.min(2, visibleItems.length), 0, {
+      labelAr: 'واتساب',
+      labelEn: 'WhatsApp',
+      href: '/whatsapp-inbox',
+      icon: <MessageCircle size={18} strokeWidth={1.75} />,
+    })
+  }
 
   if (userRole === 'ADMIN') {
     visibleItems.push({

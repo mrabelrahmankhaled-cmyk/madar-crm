@@ -43,6 +43,8 @@ const SERVICE_RPCS = new Set([
   'ai_consume_for_tenant',
   'wa_ingest_inbound_message',
   'wa_apply_status',
+  'wa_queue_outbound',
+  'wa_mark_sent',
 ])
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
@@ -290,4 +292,16 @@ export async function uploadWorkspaceFile(
   }
   const { error } = await rawServiceClient().storage.from(bucket).upload(path, body, { contentType, upsert: true })
   return { error: error ? error.message : null }
+}
+
+/** Short-lived signed URL for a file in this workspace's folder (service role). */
+export async function signWorkspaceFile(
+  tenantId: string,
+  bucket: string,
+  path: string,
+  expiresInSeconds: number,
+): Promise<string | null> {
+  if (!UUID_RE.test(tenantId) || !path.startsWith(`${tenantId}/`) || path.includes('..')) return null
+  const { data, error } = await rawServiceClient().storage.from(bucket).createSignedUrl(path, expiresInSeconds)
+  return error ? null : data?.signedUrl ?? null
 }

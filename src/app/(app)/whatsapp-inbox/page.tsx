@@ -1,59 +1,57 @@
-import { createClient } from '@/lib/supabase/server'
 import { redirect } from 'next/navigation'
+import { getTenantAdmin, TenantAccessError } from '@/lib/supabase/tenant'
+import { waPermissions } from '@/lib/whatsapp/chatAccess'
 import InboxClient from './InboxClient'
+import { CHAT_SELECT, type Chat } from './types'
 
 /**
- * Server Component — /whatsapp-inbox
- *
- * 1. Auth guard
- * 2. Initial chats fetch (SSR for instant paint)
- * 3. Passes user context + initial data to InboxClient
+ * /whatsapp-inbox: chats the user may see (RLS: WhatsApp admin, company-wide
+ * view, or lead owner / assignee in their scope). Sending goes through
+ * /api/whatsapp/send; the browser never writes chats or messages.
  */
+export const dynamic = 'force-dynamic'
+
 export default async function WhatsAppInboxPage() {
-  const supabase = createClient()
+  let ctx
+  try {
+    ctx = await getTenantAdmin()
+  } catch (e) {
+    if (e instanceof TenantAccessError) redirect('/login')
+    throw e
+  }
+  const perms = await waPermissions(ctx.supabase)
+  if (!perms.view) {
+    return (
+      <div className="flex h-full items-center justify-center bg-canvas p-8" dir="rtl">
+        <div className="max-w-md rounded-2xl border border-line bg-surface p-8 text-center">
+          <h1 className="text-lg font-bold text-ink">محادثات واتساب</h1>
+          <p className="mt-2 text-sm text-muted">ليس لديك صلاحية مشاهدة محادثات واتساب. اطلبها من مدير النظام.</p>
+        </div>
+      </div>
+    )
+  }
 
-  const {
-    data: { user },
-  } = await supabase.auth.getUser()
-
-  if (!user) redirect('/login')
-
-  // Resolve the CRM user profile for role check + sent_by_user_id
-  const { data: profile } = await supabase
-    .from('profiles')
-    .select('full_name, role')
-    .eq('id', user.id)
-    .single<{ full_name: string; role: string }>()
-
-  if (!profile) redirect('/login')
-
-  // Fetch chats joined with their phone_account details
-  // We fetch the 50 most recent chats as the initial state.
-  const { data: chats } = await (supabase as any)
-    .from('chats')
-    .select(`
-      id,
-      customer_phone,
-      contact_name,
-      last_message_at,
-      last_message_preview,
-      unread_count,
-      is_archived,
-      phone_accounts (
-        id,
-        phone_number,
-        display_name
-      )
-    `)
-    .eq('is_archived', false)
-    .order('last_message_at', { ascending: false })
-    .limit(50)
+  const [{ data: chats }, { data: members }] = await Promise.all([
+    (ctx.supabase as any)
+      .from('chats')
+      .select(CHAT_SELECT)
+      .eq('is_archived', false)
+      .order('last_message_at', { ascending: false, nullsFirst: false })
+      .limit(100),
+    // Names only, for "ردّ بواسطة" / assignee labels.
+    (ctx.admin as any).from('profiles').select('id, full_name'),
+  ])
 
   return (
     <InboxClient
-      userId={user.id}
-      userRole={profile.role}
-      initialChats={chats ?? []}
+      initialChats={(chats ?? []) as Chat[]}
+      viewer={{
+        userId: ctx.user.id,
+        tenantId: ctx.tenantId,
+        canReply: perms.reply,
+        canConvert: perms.addClients,
+        members: Object.fromEntries(((members ?? []) as any[]).map((m) => [m.id, m.full_name || 'بدون اسم'])),
+      }}
     />
   )
 }

@@ -365,6 +365,17 @@ FROM messages m JOIN chats c ON c.id = m.chat_id
 WHERE m.sender_type = 'customer' ORDER BY m.created_at DESC LIMIT 5;
 ```
 
+## 7l. WhatsApp inbox (W3)
+
+Migration `20260113000001_whatsapp_inbox.sql`. **Push it before the code** (the inbox reads `chats.assigned_to` and sending calls the new functions). The old inbox could not send anyway (Graph v20.0 was removed by Meta), so nothing working breaks in between.
+
+* New permissions **view_whatsapp_chats** and **reply_whatsapp_chats** (granted to every role above OWN and to roles with edit_clients / manage_whatsapp; change them per role in Settings → Roles).
+* Who sees a chat: WhatsApp admins (ADMIN / manage_whatsapp) and company-wide roles see all, including unlinked chats; others see chats whose lead owner or assigned agent is in their scope (a team leader sees their team). Messages follow their chat.
+* Browsers can no longer write `chats` / `messages`. Sending, take-over, read state, convert / link go through the server: `/api/whatsapp/send` and the inbox actions check the chat (RLS) and the reply permission.
+* Sending (text, image, video, audio, document, approved templates) uses Graph v26.0 with the number's own token. The message is saved as **pending** first, then gets Meta's id (**sent**) or **failed** with Meta's reason. A status that arrives before Meta's reply is kept in `wa_status_buffer` and applied right after.
+* Free text / media only within 24 hours of the customer's last message; after that (or before the customer ever wrote) only approved templates. Templates are read from `/{WABA_ID}/message_templates?status=APPROVED` and cached 10 minutes (refresh button in the picker). Templates with media headers or dynamic URL buttons are listed but not sendable yet.
+* Attachments are uploaded to the private bucket at `<tenant_id>/outbound/<number id>/...`; Meta receives a 1-hour signed link. Everything in the inbox is shown through short-lived signed URLs.
+
 ## 8. After go-live
 
 

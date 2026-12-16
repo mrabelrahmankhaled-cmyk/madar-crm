@@ -54,6 +54,7 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
   const dynamicRoleName = profile.dynamic_role_name ?? undefined
   const isExecutive = dynamicRoleName === 'الرئيس التنفيذي' || dynamicRoleName === 'نائبة الرئيس التنفيذي'
   const canManageUsers = can(ctx, 'manage_users')
+  const canUseWhatsApp = profile.role === 'ADMIN' || can(ctx, 'manage_whatsapp') || can(ctx, 'view_whatsapp_chats')
 
   // ── Render shell ──────────────────────────────────────────────────────────
   return (
@@ -64,6 +65,7 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
         urgentTaskCount={urgentTaskCount}
         dynamicRoleName={dynamicRoleName}
         canManageUsers={canManageUsers || isExecutive}
+        canUseWhatsApp={canUseWhatsApp}
       />
 
       <div className="flex flex-1 flex-col overflow-hidden">

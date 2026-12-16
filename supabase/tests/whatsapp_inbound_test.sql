@@ -170,7 +170,11 @@ SELECT pg_temp.check(NOT wa_apply_status(:'t', 'wamid.A1', 'read', now()), 'cust
 SELECT pg_temp.check(NOT wa_apply_status(:'t', 'wamid.OUT1', 'deleted', now()), 'unknown status ignored');
 SELECT pg_temp.check(NOT wa_apply_status(:'t', 'wamid.nope', 'read', now()), 'status for an unknown message ignored');
 
+-- Re-run check inside a rolled-back transaction: later migrations replace
+-- wa_apply_status, and the suite must keep the latest definition.
+BEGIN;
 \i migrations/20260112000001_whatsapp_inbound.sql
 SELECT pg_temp.check(true, 'migration re-runs cleanly');
+ROLLBACK;
 
 \echo ALL WHATSAPP INBOUND TESTS PASSED

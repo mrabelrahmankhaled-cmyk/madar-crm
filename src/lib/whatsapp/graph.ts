@@ -25,7 +25,7 @@ export function appSecretProof(accessToken: string, appSecret: string): string {
   return createHmac('sha256', appSecret).update(accessToken).digest('hex')
 }
 
-async function graphCall<T>(
+export async function graphCall<T>(
   method: 'GET' | 'POST',
   path: string,
   creds: { accessToken: string; appSecret: string },

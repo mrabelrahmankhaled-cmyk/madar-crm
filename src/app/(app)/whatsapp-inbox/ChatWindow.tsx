@@ -1,545 +1,306 @@
 'use client'
 
-import { OUTGOING_MEDIA_URL_TTL_SECONDS, WHATSAPP_MEDIA_BUCKET, outboundMediaPath } from '@/lib/whatsapp/media'
-import { useState, useEffect, useRef, useCallback } from 'react'
-import {
-  ArrowRight,
-  Phone,
-  Loader2,
-  Send,
-  Lock,
-  AlertTriangle,
-  CheckCheck,
-  Check,
-  Paperclip,
-} from 'lucide-react'
+import Link from 'next/link'
+import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from 'react'
+import { ArrowRight, Clock, FileText, Hourglass, Link2, Link2Off, Loader2, Paperclip, Send, UserCheck, UserPlus, X } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
+import { convertChatToLead, linkChatToLead, searchLeadsForChat, setChatAssignment } from '@/app/actions/whatsappInbox'
+import { classifyOutboundMedia, outboundChatMediaPath, OUTBOUND_ACCEPT, WHATSAPP_MEDIA_BUCKET } from '@/lib/whatsapp/media'
+import { serviceWindow, windowLabel } from '@/lib/whatsapp/window'
 import MessageBubble from './MessageBubble'
-import type { Chat, Message } from './types'
-import { APP_LOCALE, APP_TIME_ZONE } from '@/lib/format/locale'
+import TemplatePicker, { type TemplateChoice } from './TemplatePicker'
+import { MESSAGE_SELECT, type Chat, type InboxViewer, type Message } from './types'
 
-// ─────────────────────────────────────────────────────────────────────────────
-//  Constants
-// ─────────────────────────────────────────────────────────────────────────────
+type Notice = { kind: 'ok' | 'warn' | 'error'; text: string } | null
+type Pending = { payload: Record<string, unknown>; message: string } | null
 
-const WA_SERVICE_URL =
-  process.env.NEXT_PUBLIC_WA_SERVICE_URL ?? 'http://localhost:3001'
-
-const MESSAGES_PAGE_SIZE = 50
-
-// ─────────────────────────────────────────────────────────────────────────────
-//  ChatWindow
-//
-//  Right pane. Mounts fresh every time a new chat is selected (via `key` prop
-//  on the parent). Responsibilities:
-//    1. Fetch initial messages for the chat (paginated, ordered asc)
-//    2. Realtime subscription on messages WHERE chat_id = <activeId>
-//    3. Auto-scroll to bottom on new messages
-//    4. Reply input → POST to whatsapp-service
-// ─────────────────────────────────────────────────────────────────────────────
-
-interface Props {
+export default function ChatWindow({ chat, viewer, onBack, onChatChanged, onRefreshChat }: {
   chat: Chat
-  userId: string
-  userRole: string
+  viewer: InboxViewer
   onBack: () => void
-}
-
-export default function ChatWindow({ chat, userId, userRole, onBack }: Props) {
+  onChatChanged: (patch: Partial<Chat>) => void
+  onRefreshChat: () => void
+}) {
+  const supabase = useMemo(() => createClient(), [])
   const [messages, setMessages] = useState<Message[]>([])
-  const [isLoading, setIsLoading] = useState(true)
-  const [sendError, setSendError] = useState<string | null>(null)
+  const [loaded, setLoaded] = useState(false)
+  const [text, setText] = useState('')
+  const [file, setFile] = useState<File | null>(null)
+  const [caption, setCaption] = useState('')
+  const [sending, setSending] = useState(false)
+  const [notice, setNotice] = useState<Notice>(null)
+  const [confirm, setConfirm] = useState<Pending>(null)
+  const [showTemplates, setShowTemplates] = useState(false)
+  const [linking, setLinking] = useState(false)
+  const [busy, start] = useTransition()
+  const [now, setNow] = useState(() => Date.now())
+  const bottom = useRef<HTMLDivElement>(null)
+  const fileInput = useRef<HTMLInputElement>(null)
 
-  const messagesEndRef = useRef<HTMLDivElement>(null)
-  const scrollContainerRef = useRef<HTMLDivElement>(null)
-  const isAtBottomRef = useRef(true)
-
-  const supabase = createClient()
-
-  // 'monitor' role cannot reply
-  const canReply = userRole !== 'monitor' && userRole !== 'MONITOR'
-
-  // ── Fetch initial messages ─────────────────────────────────────────────────
+  // 24-hour window, refreshed every 30 seconds.
   useEffect(() => {
-    let cancelled = false
+    const t = setInterval(() => setNow(Date.now()), 30_000)
+    return () => clearInterval(t)
+  }, [])
+  const win = serviceWindow(chat.last_inbound_at, now)
 
-    const fetchMessages = async () => {
-      setIsLoading(true)
-      const { data } = await (supabase as any)
-        .from('messages')
-        .select(
-          'id, chat_id, sender_type, content_type, text_body, media_url, media_caption, media_mime_type, delivery_status, sent_at, sent_by_user_id',
-        )
-        .eq('chat_id', chat.id)
-        .order('sent_at', { ascending: true })
-        .limit(MESSAGES_PAGE_SIZE)
+  const loadMessages = useCallback(async () => {
+    const { data } = await (supabase as any)
+      .from('messages').select(MESSAGE_SELECT).eq('chat_id', chat.id)
+      .order('sent_at', { ascending: false }).limit(200)
+    setMessages(((data ?? []) as Message[]).reverse())
+    setLoaded(true)
+  }, [supabase, chat.id])
 
-      if (!cancelled) {
-        setMessages((data as Message[]) ?? [])
-        setIsLoading(false)
-      }
-    }
+  useEffect(() => { void loadMessages() }, [loadMessages])
 
-    fetchMessages()
-    return () => { cancelled = true }
-  }, [chat.id]) // eslint-disable-line react-hooks/exhaustive-deps
-
-  // ── Realtime: new messages for this chat ───────────────────────────────────
   useEffect(() => {
     const channel = (supabase as any)
-      .channel(`messages-chat-${chat.id}`)
-      .on(
-        'postgres_changes',
-        {
-          event: 'INSERT',
-          schema: 'public',
-          table: 'messages',
-          filter: `chat_id=eq.${chat.id}`,
-        },
-        (payload: { new: Message }) => {
-          setMessages((prev) => {
-            // Deduplicate by id (in case of optimistic local insert)
-            if (prev.some((m) => m.id === payload.new.id)) return prev
-            return [...prev, payload.new]
-          })
-        },
-      )
-      .on(
-        'postgres_changes',
-        {
-          event: 'UPDATE',
-          schema: 'public',
-          table: 'messages',
-          filter: `chat_id=eq.${chat.id}`,
-        },
-        (payload: { new: Message }) => {
-          setMessages((prev) =>
-            prev.map((m) => (m.id === payload.new.id ? payload.new : m)),
-          )
-        },
-      )
-      .subscribe()
-
-    return () => {
-      supabase.removeChannel(channel)
-    }
-  }, [chat.id]) // eslint-disable-line react-hooks/exhaustive-deps
-
-  // ── Auto-scroll to bottom ──────────────────────────────────────────────────
-  // Only auto-scrolls if the user is already near the bottom — avoids jumping
-  // when they are scrolling up to read history.
-  const scrollToBottom = useCallback((smooth = true) => {
-    messagesEndRef.current?.scrollIntoView({ behavior: smooth ? 'smooth' : 'instant' })
-  }, [])
-
-  // On initial load: instant scroll to bottom
-  useEffect(() => {
-    if (!isLoading) scrollToBottom(false)
-  }, [isLoading]) // eslint-disable-line react-hooks/exhaustive-deps
-
-  // On new message: smooth scroll (only if already near bottom)
-  useEffect(() => {
-    if (messages.length > 0 && isAtBottomRef.current) {
-      scrollToBottom(true)
-    }
-  }, [messages.length]) // eslint-disable-line react-hooks/exhaustive-deps
-
-  // Track whether the user is near the bottom of the scroll container
-  const handleScroll = useCallback(() => {
-    const el = scrollContainerRef.current
-    if (!el) return
-    const distanceFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight
-    isAtBottomRef.current = distanceFromBottom < 80
-  }, [])
-
-  // ── Send reply via whatsapp-service ───────────────────────────────────────
-  const handleSend = useCallback(async (text: string, mediaUrl?: string, mediaType?: 'image' | 'audio') => {
-    setSendError(null)
-
-    try {
-      // whatsapp-service authenticates the agent with their Supabase session token
-      const { data: { session } } = await (supabase as any).auth.getSession()
-      if (!session?.access_token) {
-        setSendError('انتهت الجلسة. سجّل الدخول مرة أخرى.')
-        return
-      }
-
-      const res = await fetch(`${WA_SERVICE_URL}/api/whatsapp/send`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${session.access_token}`,
-        },
-        body: JSON.stringify({
-          chat_id: chat.id,
-          text,
-          sent_by_user_id: userId,
-          media_url: mediaUrl,
-          content_type: mediaType,
-        }),
+      .channel(`wa-chat-${chat.id}`)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'messages', filter: `chat_id=eq.${chat.id}` }, (p: any) => {
+        const row = p.new as Message
+        if (!row?.id) return
+        setMessages((prev) => {
+          const i = prev.findIndex((m) => m.id === row.id)
+          if (i === -1) return [...prev, row].sort((a, b) => a.sent_at.localeCompare(b.sent_at))
+          const next = [...prev]
+          next[i] = { ...next[i], ...row }
+          return next
+        })
       })
+      .subscribe()
+    return () => { supabase.removeChannel(channel) }
+  }, [supabase, chat.id])
 
-      const json = await res.json()
+  useEffect(() => { bottom.current?.scrollIntoView({ block: 'end' }) }, [messages.length])
 
-      if (!res.ok || !json.success) {
-        const errMsg = json.error ?? json.errors?.join(', ') ?? 'فشل إرسال الرسالة. حاول مرة أخرى.'
-        console.error('[SEND] HTTP error from whatsapp-service:', res.status, json)
-        setSendError(errMsg)
+  // ── Sending (always through the server) ───────────────────────────────
+  const post = async (payload: Record<string, unknown>): Promise<boolean> => {
+    setSending(true)
+    setNotice(null)
+    try {
+      const res = await fetch('/api/whatsapp/send', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ chat_id: chat.id, ...payload }),
+      })
+      const json = await res.json().catch(() => ({}))
+      if (res.status === 409 && json.code === 'ASSIGNED_TO_OTHER') {
+        setConfirm({ payload, message: json.error })
+        return false
       }
-    } catch (err) {
-      // Network-level failure (CORS, refused connection, timeout, etc.)
-      console.error('[SEND] Network error reaching whatsapp-service at', WA_SERVICE_URL, err)
-      setSendError('تعذّر الاتصال بخدمة واتساب. تأكد من أن الخادم يعمل.')
+      await loadMessages()
+      if (!res.ok) {
+        setNotice({ kind: 'error', text: json.error || 'تعذّر إرسال الرسالة.' })
+        if (json.code === 'WINDOW_CLOSED') onRefreshChat()
+        return false
+      }
+      return true
+    } catch {
+      setNotice({ kind: 'error', text: 'تعذّر الاتصال بالخادم.' })
+      return false
+    } finally {
+      setSending(false)
     }
-  }, [chat.id, userId])
+  }
 
-  // ── Group messages by date ─────────────────────────────────────────────────
-  const grouped = groupMessagesByDate(messages)
+  const sendText = async () => {
+    const body = text.trim()
+    if (!body || sending) return
+    if (await post({ kind: 'text', text: body })) setText('')
+  }
 
-  // ── Avatar initials ────────────────────────────────────────────────────────
-  const avatarLabel = chat.contact_name ?? chat.customer_phone
-  const avatarInitials = avatarLabel.startsWith('+')
-    ? '#'
-    : avatarLabel.split(' ').slice(0, 2).map((w) => w[0]?.toUpperCase() ?? '').join('')
+  const sendFile = async () => {
+    if (!file || sending) return
+    const kind = classifyOutboundMedia(file.type)
+    if (!kind) return setNotice({ kind: 'error', text: 'نوع الملف غير مدعوم في واتساب.' })
+    if (file.size > kind.maxBytes) return setNotice({ kind: 'error', text: `الحد الأقصى لهذا النوع ${Math.round(kind.maxBytes / 1024 / 1024)} ميجابايت.` })
+    setSending(true)
+    const path = outboundChatMediaPath(viewer.tenantId, chat.phone_account_id, file.name)
+    const { error } = await supabase.storage.from(WHATSAPP_MEDIA_BUCKET).upload(path, file, { contentType: file.type, upsert: false })
+    setSending(false)
+    if (error) return setNotice({ kind: 'error', text: 'تعذّر رفع الملف.' })
+    const ok = await post({ kind: 'media', media: { path, mime: file.type, filename: file.name, caption: caption.trim() || undefined, size: file.size } })
+    if (ok) {
+      setFile(null)
+      setCaption('')
+    }
+  }
+
+  const sendTemplate = async (t: TemplateChoice) => {
+    if (await post({ kind: 'template', template: t })) setShowTemplates(false)
+  }
+
+  // ── Assignment / lead ──────────────────────────────────────────────────
+  const assign = (take: boolean) => start(async () => {
+    const r = await setChatAssignment(chat.id, take)
+    if (!r.success) return setNotice({ kind: 'error', text: r.error })
+    onChatChanged({ assigned_to: r.data.assigned_to, assigned_at: take ? new Date().toISOString() : null })
+    setNotice(take
+      ? { kind: 'ok', text: r.data.previous ? `تولّيت المحادثة بدلًا من ${r.data.previous}.` : 'تولّيت المحادثة.' }
+      : { kind: 'ok', text: 'أُلغي تولّي المحادثة.' })
+  })
+
+  const convert = () => start(async () => {
+    const r = await convertChatToLead(chat.id)
+    if (r.success) {
+      onChatChanged({ lead_id: r.data.lead_id, leads: { id: r.data.lead_id, lead_name: r.data.lead_name } })
+      setNotice({ kind: 'ok', text: `تم إنشاء العميل «${r.data.lead_name}» وربط المحادثة به.` })
+    } else {
+      setNotice({ kind: 'error', text: r.error })
+      if (r.code === 'LEAD_EXISTS') setLinking(true)
+    }
+  })
+
+  const title = chat.leads?.lead_name || chat.contact_name || `+${chat.customer_phone}`
+  const assignee = chat.assigned_to ? viewer.members[chat.assigned_to] ?? 'موظف' : null
+  const mineAssigned = chat.assigned_to === viewer.userId
+  const noticeCls = notice?.kind === 'ok' ? 'bg-emerald-500/10 text-emerald-800' : notice?.kind === 'warn' ? 'bg-amber-500/10 text-amber-900' : 'bg-red-500/10 text-red-700'
+  const winCls = !win.open ? 'bg-red-500/10 text-red-700' : win.remainingMs < 3600_000 ? 'bg-amber-500/10 text-amber-800' : 'bg-emerald-500/10 text-emerald-800'
 
   return (
     <div className="flex h-full flex-col">
-      {/* ── Header ────────────────────────────────────────────────────────── */}
-      <div className="flex shrink-0 items-center gap-3 border-b border-line bg-surface px-4 py-3.5">
-        {/* Back button (mobile only) */}
-        <button
-          onClick={onBack}
-          className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-muted transition hover:bg-zinc-50 hover:text-ink md:hidden"
-        >
-          <ArrowRight size={20} />
-        </button>
-
-        {/* Avatar */}
-        <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-emerald-500/15 text-sm font-bold text-emerald-700 ring-1 ring-emerald-500/20">
-          {avatarInitials}
-        </div>
-
-        {/* Name + number */}
-        <div className="min-w-0 flex-1">
-          {chat.contact_name ? (
-            <p className="truncate text-sm font-semibold text-ink">
-              {chat.contact_name}
-            </p>
-          ) : (
-            <p className="truncate text-sm font-semibold text-ink" dir="ltr">
-              {chat.customer_phone}
-            </p>
-          )}
-          <p className="truncate text-[11px] text-zinc-500" dir="ltr">
-            {chat.customer_phone}
-          </p>
-        </div>
-
-        {/* Company number badge */}
-        {chat.phone_accounts && (
-          <div className="hidden shrink-0 items-center gap-1.5 sm:flex">
-            <Phone size={11} className="text-zinc-500" />
-            <span className="text-[10px] text-zinc-500">
-              {chat.phone_accounts.display_name}
-            </span>
+      {/* ── Header ─────────────────────────────────────────────────────── */}
+      <header className="border-b border-line bg-surface px-4 py-3">
+        <div className="flex items-start gap-3">
+          <button onClick={onBack} className="rounded-lg p-1.5 text-muted hover:bg-canvas md:hidden" aria-label="رجوع"><ArrowRight size={18} /></button>
+          <div className="min-w-0 flex-1">
+            <h2 className="truncate text-base font-bold text-ink">{title}</h2>
+            <p dir="ltr" className="text-right text-xs text-muted">+{chat.customer_phone}{chat.phone_accounts?.display_name ? ` · ${chat.phone_accounts.display_name}` : ''}</p>
           </div>
-        )}
-      </div>
-
-      {/* ── Messages area ─────────────────────────────────────────────────── */}
-      <div
-        ref={scrollContainerRef}
-        onScroll={handleScroll}
-        dir="ltr"
-        className="flex-1 overflow-y-auto px-4 py-4 md:px-6"
-        style={{
-          backgroundImage:
-            'radial-gradient(ellipse at 50% 0%, rgba(17,36,66,0.6) 0%, transparent 60%)',
-        }}
-      >
-        {isLoading ? (
-          <div className="flex h-full items-center justify-center">
-            <Loader2 size={24} className="animate-spin text-primary-ink/60" />
-          </div>
-        ) : messages.length === 0 ? (
-          <div className="flex h-full flex-col items-center justify-center gap-2 text-zinc-500">
-            <p className="text-xs">لا توجد رسائل في هذه المحادثة بعد</p>
-          </div>
-        ) : (
-          grouped.map(({ dateLabel, messages: dayMessages }) => (
-            <div key={dateLabel}>
-              {/* Date separator */}
-              <div className="my-4 flex items-center gap-3">
-                <div className="h-px flex-1 bg-zinc-50" />
-                <span className="rounded-full bg-surface px-3 py-1 text-[10px] font-medium text-zinc-500 ring-1 ring-line">
-                  {dateLabel}
-                </span>
-                <div className="h-px flex-1 bg-zinc-50" />
-              </div>
-
-              {/* Messages for this day */}
-              <div className="space-y-1.5">
-                {dayMessages.map((msg) => (
-                  <MessageBubble
-                    key={msg.id}
-                    message={msg}
-                    contactName={chat.contact_name}
-                  />
-                ))}
-              </div>
-            </div>
-          ))
-        )}
-
-        {/* Scroll anchor */}
-        <div ref={messagesEndRef} className="h-1" />
-      </div>
-
-      {/* ── Send error banner ──────────────────────────────────────────────── */}
-      {sendError && (
-        <div className="flex shrink-0 items-center gap-2 border-t border-red-500/20 bg-red-500/10 px-4 py-2.5">
-          <AlertTriangle size={14} className="shrink-0 text-red-700" />
-          <p className="flex-1 text-xs text-red-700">{sendError}</p>
-          <button
-            onClick={() => setSendError(null)}
-            className="text-xs text-red-700/60 hover:text-red-700"
-          >
-            ✕
-          </button>
-        </div>
-      )}
-
-      {/* ── Reply input ────────────────────────────────────────────────────── */}
-      <ReplyInput
-        chatId={chat.id}
-        canReply={canReply}
-        onSend={handleSend}
-      />
-    </div>
-  )
-}
-
-// ─── Reply Input Component ────────────────────────────────────────────────────
-
-function ReplyInput({
-  chatId: _chatId,
-  canReply,
-  onSend,
-}: {
-  chatId: string
-  canReply: boolean
-  onSend: (text: string, mediaUrl?: string, mediaType?: 'image' | 'audio') => Promise<void>
-}) {
-  const [text, setText] = useState('')
-  const [isSending, setIsSending] = useState(false)
-  const [isUploading, setIsUploading] = useState(false)
-  const textareaRef = useRef<HTMLTextAreaElement>(null)
-  const fileInputRef = useRef<HTMLInputElement>(null)
-  const supabase = createClient()
-
-  const handleSubmit = async (e?: React.FormEvent) => {
-    e?.preventDefault()
-    const trimmed = text.trim()
-    if ((!trimmed && !fileInputRef.current?.files?.length) || isSending || isUploading || !canReply) return
-
-    setIsSending(true)
-    setText('')
-
-    // Auto-resize reset
-    if (textareaRef.current) {
-      textareaRef.current.style.height = 'auto'
-    }
-
-    await onSend(trimmed)
-    setIsSending(false)
-    textareaRef.current?.focus()
-  }
-
-  const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0]
-    if (!file || !canReply) return
-
-    setIsUploading(true)
-    try {
-      // Determine media type based on mime
-      const mime = file.type
-      let mediaType: 'image' | 'audio' | undefined
-      if (mime.startsWith('image/')) mediaType = 'image'
-      else if (mime.startsWith('audio/')) mediaType = 'audio'
-      else {
-        alert('Unsupported file type')
-        setIsUploading(false)
-        return
-      }
-
-      // Private bucket, one folder per workspace (storage RLS enforces it).
-      const { data: tenantId } = await (supabase as any).rpc('current_tenant_id')
-      if (!tenantId) {
-        alert('انتهت الجلسة أو أن حساب الشركة موقوف. سجّل الدخول مرة أخرى.')
-        setIsUploading(false)
-        if (fileInputRef.current) fileInputRef.current.value = ''
-        return
-      }
-      const storagePath = outboundMediaPath(String(tenantId), file.name)
-
-      const { error: uploadError } = await supabase.storage
-        .from(WHATSAPP_MEDIA_BUCKET)
-        .upload(storagePath, file, { upsert: false, contentType: mime })
-
-      if (uploadError) {
-        console.error('File upload failed:', uploadError)
-        alert('فشل رفع الملف. تأكد من اتصالك وحاول مرة أخرى.')
-        setIsUploading(false)
-        if (fileInputRef.current) fileInputRef.current.value = ''
-        return
-      }
-
-      // Meta downloads the file from this URL when the message is sent; the inbox
-      // re-signs it from the path whenever it is displayed later.
-      const { data: urlData, error: signError } = await supabase.storage
-        .from(WHATSAPP_MEDIA_BUCKET)
-        .createSignedUrl(storagePath, OUTGOING_MEDIA_URL_TTL_SECONDS)
-      if (signError || !urlData?.signedUrl) {
-        console.error('Signed URL failed:', signError)
-        alert('تعذّر تجهيز الملف للإرسال. حاول مرة أخرى.')
-        setIsUploading(false)
-        if (fileInputRef.current) fileInputRef.current.value = ''
-        return
-      }
-
-      // Send the message immediately with the media
-      const trimmed = text.trim()
-      setText('')
-      if (textareaRef.current) textareaRef.current.style.height = 'auto'
-      
-      setIsSending(true)
-      await onSend(trimmed, urlData.signedUrl, mediaType)
-    } catch (err) {
-      console.error('Unexpected error during upload:', err)
-      alert('حدث خطأ غير متوقع أثناء الرفع.')
-    } finally {
-      setIsUploading(false)
-      setIsSending(false)
-      if (fileInputRef.current) fileInputRef.current.value = ''
-      textareaRef.current?.focus()
-    }
-  }
-
-  // Send on Enter (not Shift+Enter)
-  const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
-    if (e.key === 'Enter' && !e.shiftKey) {
-      e.preventDefault()
-      handleSubmit()
-    }
-  }
-
-  // Auto-resize textarea
-  const handleInput = (e: React.ChangeEvent<HTMLTextAreaElement>) => {
-    setText(e.target.value)
-    const el = e.target
-    el.style.height = 'auto'
-    el.style.height = `${Math.min(el.scrollHeight, 120)}px`
-  }
-
-  return (
-    <div className="shrink-0 border-t border-line bg-surface px-4 py-3">
-      {!canReply ? (
-        // Monitor-only: show locked state
-        <div className="flex items-center justify-center gap-2 rounded-xl border border-line bg-zinc-100 py-3">
-          <Lock size={13} className="text-zinc-500" />
-          <span className="text-xs text-zinc-500">
-            وضع المراقبة — لا يمكن الرد على الرسائل
+          <span data-testid="window-badge" className={`inline-flex shrink-0 items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-semibold ${winCls}`}>
+            {win.open ? <Hourglass size={12} /> : <Clock size={12} />}{windowLabel(win)}
           </span>
         </div>
-      ) : (
-        <form onSubmit={handleSubmit} className="flex items-end gap-2">
-          <textarea
-            ref={textareaRef}
-            value={text}
-            onChange={handleInput}
-            onKeyDown={handleKeyDown}
-            placeholder="اكتب رسالة أو أضف مرفقاً..."
-            disabled={isSending || isUploading}
-            rows={1}
-            className="flex-1 resize-none rounded-xl border border-line bg-zinc-100 px-4 py-2.5 text-sm text-ink placeholder:text-zinc-400 focus:border-primary/50 focus:outline-none focus:ring-1 focus:ring-primary/20 disabled:opacity-60"
-            style={{ minHeight: '42px', maxHeight: '120px' }}
-          />
-          <input 
-            type="file" 
-            accept="image/*,audio/*" 
-            className="hidden" 
-            ref={fileInputRef}
-            onChange={handleFileChange}
-          />
-          <button
-            type="button"
-            onClick={() => fileInputRef.current?.click()}
-            disabled={isSending || isUploading}
-            className="flex h-[42px] w-[42px] shrink-0 items-center justify-center rounded-xl bg-zinc-100 text-muted hover:text-ink transition disabled:opacity-40"
-            title="إرفاق ملف"
-          >
-            {isUploading ? (
-              <Loader2 size={16} className="animate-spin" />
-            ) : (
-              <Paperclip size={18} />
-            )}
-          </button>
-          <button
-            type="submit"
-            disabled={(!text.trim() && !fileInputRef.current?.files?.length) || isSending || isUploading}
-            className="flex h-[42px] w-[42px] shrink-0 items-center justify-center rounded-xl bg-primary-solid text-white shadow-sm transition hover:bg-primary-solid-hover disabled:opacity-40 disabled:shadow-none"
-          >
-            {isSending && !isUploading ? (
-              <Loader2 size={16} className="animate-spin" />
-            ) : (
-              <Send size={16} />
-            )}
-          </button>
-        </form>
+
+        <div className="mt-2 flex flex-wrap items-center gap-2">
+          {chat.lead_id ? (
+            <Link href={`/leads/${chat.lead_id}`} prefetch={false} className="inline-flex items-center gap-1 rounded-full bg-emerald-500/10 px-2.5 py-1 text-xs font-semibold text-emerald-800 hover:underline">
+              <Link2 size={12} />العميل: {chat.leads?.lead_name ?? 'فتح العميل'}
+            </Link>
+          ) : (
+            <>
+              <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/10 px-2.5 py-1 text-xs font-semibold text-amber-800"><Link2Off size={12} />محادثة غير مربوطة</span>
+              {viewer.canConvert && (
+                <button onClick={convert} disabled={busy} className="inline-flex items-center gap-1 rounded-full bg-primary-solid px-3 py-1 text-xs font-bold text-white disabled:opacity-60">
+                  <UserPlus size={12} />تحويل لعميل
+                </button>
+              )}
+              {viewer.canReply && (
+                <button onClick={() => setLinking((v) => !v)} className="inline-flex items-center gap-1 rounded-full border border-line px-3 py-1 text-xs text-ink hover:bg-canvas">
+                  <Link2 size={12} />ربط بعميل موجود
+                </button>
+              )}
+            </>
+          )}
+
+          <span className="ms-auto inline-flex items-center gap-1 text-xs text-muted" data-testid="assignee">
+            <UserCheck size={13} />{assignee ? (mineAssigned ? 'أنت تتولى المحادثة' : `يتولاها: ${assignee}`) : 'غير مُسندة'}
+          </span>
+          {viewer.canReply && !mineAssigned && (
+            <button onClick={() => assign(true)} disabled={busy} className="rounded-full border border-line px-3 py-1 text-xs font-semibold text-ink hover:bg-canvas disabled:opacity-60">تولّي المحادثة</button>
+          )}
+          {viewer.canReply && mineAssigned && (
+            <button onClick={() => assign(false)} disabled={busy} className="rounded-full border border-line px-3 py-1 text-xs text-muted hover:bg-canvas disabled:opacity-60">إلغاء التولّي</button>
+          )}
+        </div>
+        {linking && !chat.lead_id && (
+          <LinkLead chatId={chat.id} onLinked={(lead) => {
+            setLinking(false)
+            onChatChanged({ lead_id: lead.id, leads: { id: lead.id, lead_name: lead.lead_name } })
+            setNotice({ kind: 'ok', text: `رُبطت المحادثة بالعميل «${lead.lead_name}».` })
+          }} />
+        )}
+      </header>
+
+      {/* ── Messages ───────────────────────────────────────────────────── */}
+      <div className="flex-1 space-y-2 overflow-y-auto px-4 py-4" aria-live="polite">
+        {!loaded && <p className="text-center text-sm text-muted">جاري تحميل الرسائل…</p>}
+        {messages.map((m) => <MessageBubble key={m.id} m={m} members={viewer.members} />)}
+        <div ref={bottom} />
+      </div>
+
+      {/* ── Composer ───────────────────────────────────────────────────── */}
+      <footer className="border-t border-line bg-surface p-3">
+        {notice && <p role="status" className={`mb-2 rounded-xl px-3 py-2 text-sm font-semibold ${noticeCls}`}>{notice.text}</p>}
+        {confirm && (
+          <div role="alertdialog" className="mb-2 flex flex-wrap items-center gap-2 rounded-xl bg-amber-500/10 px-3 py-2 text-sm text-amber-900">
+            <span className="flex-1">{confirm.message}</span>
+            <button onClick={async () => { const p = confirm.payload; setConfirm(null); const ok = await post({ ...p, force: true }); if (ok) { setText(''); setFile(null); setCaption(''); setShowTemplates(false) } }}
+              className="rounded-lg bg-amber-600 px-3 py-1 text-xs font-bold text-white">إرسال على أي حال</button>
+            <button onClick={() => setConfirm(null)} className="text-xs underline">إلغاء</button>
+          </div>
+        )}
+
+        {!viewer.canReply ? (
+          <p className="text-center text-sm text-muted">لديك صلاحية المشاهدة فقط.</p>
+        ) : !win.open ? (
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-canvas px-3 py-2">
+            <span className="text-sm text-ink">{win.reason === 'expired' ? 'انتهت نافذة الـ 24 ساعة: الرسائل الحرة متوقفة حتى يراسلك العميل.' : 'لا يمكن بدء المحادثة إلا بقالب معتمد.'}</span>
+            <button onClick={() => setShowTemplates(true)} className="inline-flex items-center gap-1.5 rounded-xl bg-primary-solid px-4 py-2 text-sm font-bold text-white">
+              <FileText size={15} />إرسال قالب معتمد
+            </button>
+          </div>
+        ) : file ? (
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="inline-flex max-w-[50%] items-center gap-1.5 truncate rounded-lg bg-canvas px-3 py-2 text-sm"><Paperclip size={14} />{file.name}</span>
+            <input value={caption} onChange={(e) => setCaption(e.target.value)} placeholder="تعليق (اختياري)" className="min-w-0 flex-1 rounded-xl border border-line px-3 py-2 text-sm" />
+            <button onClick={() => { setFile(null); setCaption('') }} className="rounded-lg p-2 text-muted hover:bg-canvas" aria-label="إلغاء الملف"><X size={16} /></button>
+            <button onClick={sendFile} disabled={sending} className="inline-flex items-center gap-1.5 rounded-xl bg-primary-solid px-4 py-2 text-sm font-bold text-white disabled:opacity-60">
+              {sending ? <Loader2 size={15} className="animate-spin" /> : <Send size={15} />}إرسال
+            </button>
+          </div>
+        ) : (
+          <div className="flex items-end gap-2">
+            <button onClick={() => setShowTemplates(true)} className="rounded-lg p-2.5 text-muted hover:bg-canvas" aria-label="القوالب المعتمدة" title="القوالب المعتمدة"><FileText size={18} /></button>
+            <button onClick={() => fileInput.current?.click()} className="rounded-lg p-2.5 text-muted hover:bg-canvas" aria-label="إرفاق ملف" title="إرفاق ملف"><Paperclip size={18} /></button>
+            <input ref={fileInput} type="file" accept={OUTBOUND_ACCEPT} className="hidden" aria-label="ملف للإرسال" onChange={(e) => { const f = e.target.files?.[0]; if (f) setFile(f); e.target.value = '' }} />
+            <textarea
+              value={text} onChange={(e) => setText(e.target.value)} rows={1} placeholder="اكتب رسالة…" aria-label="نص الرسالة"
+              onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); void sendText() } }}
+              className="max-h-40 min-h-[42px] flex-1 resize-none rounded-xl border border-line bg-canvas px-3 py-2.5 text-sm outline-none focus:ring-2 focus:ring-emerald-500/30"
+            />
+            <button onClick={sendText} disabled={sending || !text.trim()} aria-label="إرسال" className="rounded-xl bg-primary-solid p-2.5 text-white disabled:opacity-50">
+              {sending ? <Loader2 size={18} className="animate-spin" /> : <Send size={18} />}
+            </button>
+          </div>
+        )}
+      </footer>
+
+      {showTemplates && (
+        <TemplatePicker chatId={chat.id} sending={sending} onClose={() => setShowTemplates(false)} onSend={sendTemplate} />
       )}
-      <p className="mt-1.5 text-center text-[10px] text-zinc-500">
-        Enter للإرسال · Shift+Enter لسطر جديد
-      </p>
     </div>
   )
 }
 
-// ─── Date grouping helper ──────────────────────────────────────────────────────
-
-interface MessageGroup {
-  dateLabel: string
-  messages: Message[]
-}
-
-function groupMessagesByDate(messages: Message[]): MessageGroup[] {
-  const groups: MessageGroup[] = []
-  let currentGroup: MessageGroup | null = null
-
-  for (const msg of messages) {
-    const date = new Date(msg.sent_at)
-    const label = formatDateLabel(date)
-
-    if (!currentGroup || currentGroup.dateLabel !== label) {
-      currentGroup = { dateLabel: label, messages: [] }
-      groups.push(currentGroup)
-    }
-
-    currentGroup.messages.push(msg)
-  }
-
-  return groups
-}
-
-function formatDateLabel(date: Date): string {
-  const now = new Date()
-  const diffDays = Math.floor(
-    (now.setHours(0, 0, 0, 0) - date.setHours(0, 0, 0, 0)) / 86_400_000,
-  )
-  if (diffDays === 0) return 'اليوم'
-  if (diffDays === 1) return 'أمس'
-  return new Date(date).toLocaleDateString(APP_LOCALE, { timeZone: APP_TIME_ZONE, 
-    weekday: 'long',
-    day: 'numeric',
-    month: 'long',
+function LinkLead({ chatId, onLinked }: { chatId: string; onLinked: (l: { id: string; lead_name: string }) => void }) {
+  const [term, setTerm] = useState('')
+  const [results, setResults] = useState<{ id: string; lead_name: string; unified_phone: string }[] | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const [pending, start] = useTransition()
+  const search = (t: string) => start(async () => {
+    const r = await searchLeadsForChat(chatId, t)
+    if (r.success) setResults(r.data)
+    else setError(r.error)
   })
+  useEffect(() => { search('') }, [chatId]) // eslint-disable-line react-hooks/exhaustive-deps
+  return (
+    <div className="mt-2 rounded-xl border border-line bg-canvas p-3">
+      <form onSubmit={(e) => { e.preventDefault(); search(term) }} className="flex gap-2">
+        <input value={term} onChange={(e) => setTerm(e.target.value)} placeholder="ابحث عن عميل بالاسم أو الرقم" className="min-w-0 flex-1 rounded-lg border border-line bg-surface px-3 py-1.5 text-sm" />
+        <button className="rounded-lg border border-line px-3 text-xs">{pending ? <Loader2 size={13} className="animate-spin" /> : 'بحث'}</button>
+      </form>
+      {error && <p className="mt-2 text-xs text-red-700">{error}</p>}
+      {results && results.length === 0 && <p className="mt-2 text-xs text-muted">لا توجد نتائج ضمن نطاقك.</p>}
+      <ul className="mt-2 space-y-1">
+        {(results ?? []).map((l) => (
+          <li key={l.id} className="flex items-center justify-between gap-2 rounded-lg bg-surface px-3 py-1.5 text-sm">
+            <span className="truncate">{l.lead_name} <span dir="ltr" className="text-xs text-muted">{l.unified_phone}</span></span>
+            <button onClick={() => start(async () => { const r = await linkChatToLead(chatId, l.id); if (r.success) onLinked({ id: r.data.lead_id, lead_name: r.data.lead_name }); else setError(r.error) })}
+              className="shrink-0 rounded-lg bg-primary-solid px-2.5 py-1 text-xs font-bold text-white">ربط</button>
+          </li>
+        ))}
+      </ul>
+    </div>
+  )
 }

@@ -48,3 +48,39 @@ export function outboundMediaPath(tenantId: string, fileName: string, now = new 
   const rand = Math.random().toString(36).slice(2, 10)
   return `${tenantId}/outbound/${yearMonth}/${now.getTime()}_${rand}.${safeExtension(fileName)}`
 }
+
+/** Storage path for a file sent from the inbox: <tenant>/outbound/<number id>/<yyyy-mm>/<file>. */
+export function outboundChatMediaPath(tenantId: string, accountId: string, fileName: string, now = new Date()): string {
+  const yearMonth = `${now.getUTCFullYear()}-${String(now.getUTCMonth() + 1).padStart(2, '0')}`
+  const rand = Math.random().toString(36).slice(2, 10)
+  return `${tenantId}/outbound/${accountId}/${yearMonth}/${now.getTime()}_${rand}.${safeExtension(fileName)}`
+}
+
+export type OutboundMediaKind = 'image' | 'video' | 'audio' | 'document'
+
+const MB = 1024 * 1024
+/** WhatsApp Cloud API limits per type (documents capped lower to fit storage). */
+const OUTBOUND: { kind: OutboundMediaKind; mimes: string[]; maxBytes: number }[] = [
+  { kind: 'image', mimes: ['image/jpeg', 'image/png'], maxBytes: 5 * MB },
+  { kind: 'video', mimes: ['video/mp4', 'video/3gpp'], maxBytes: 16 * MB },
+  { kind: 'audio', mimes: ['audio/aac', 'audio/amr', 'audio/mpeg', 'audio/mp4', 'audio/ogg'], maxBytes: 16 * MB },
+  {
+    kind: 'document',
+    mimes: [
+      'application/pdf', 'text/plain', 'application/msword',
+      'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+      'application/vnd.ms-excel', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      'application/vnd.ms-powerpoint', 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+    ],
+    maxBytes: 50 * MB,
+  },
+]
+
+/** Which WhatsApp message type a file is sent as, or null when WhatsApp does not accept it. */
+export function classifyOutboundMedia(mime: string): { kind: OutboundMediaKind; maxBytes: number } | null {
+  const m = (mime || '').split(';')[0].trim().toLowerCase()
+  const hit = OUTBOUND.find((o) => o.mimes.includes(m))
+  return hit ? { kind: hit.kind, maxBytes: hit.maxBytes } : null
+}
+
+export const OUTBOUND_ACCEPT = OUTBOUND.flatMap((o) => o.mimes).join(',')
