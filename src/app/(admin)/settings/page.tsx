@@ -17,10 +17,13 @@ import {
   Palette,
   ArrowRightLeft,
   Network,
-  CreditCard
+  CreditCard,
+  MessageCircle,
+  Lock,
 } from 'lucide-react'
 
 import { createClient } from '@/lib/supabase/server'
+import { can, getSessionContext } from '@/lib/auth/session'
 import type { AppRole } from '@/types/database'
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -84,25 +87,29 @@ export const metadata = {
 }
 
 export default async function SettingsDashboard() {
-  const supabase = createClient()
-  const { data: { user } } = await supabase.auth.getUser()
-  const { data: profile } = user
-    ? await supabase
-        .from('profiles')
-        .select('role, roles:dynamic_role_id(name)')
-        .eq('id', user.id)
-        .single<any>()
-    : { data: null }
-
-  const role = profile?.role || 'SALES_REP'
-  const dynamicRoleName = profile?.roles?.name
+  // Same request-cached context the (admin) layout already loaded: role, role
+  // name and permissions, without another profile / has_permission round trip.
+  const ctx = await getSessionContext()
+  const role = ctx?.profile?.role || 'SALES_REP'
+  const dynamicRoleName = ctx?.profile?.dynamic_role_name
   const isFullAdmin = role === 'ADMIN' || role === 'DATA_MANAGER' || dynamicRoleName === 'الرئيس التنفيذي'
-  const { data: canManageUsers } = await (supabase.rpc as any)('has_permission', { req_permission: 'manage_users' })
+  const canManageUsers = can(ctx, 'manage_users')
 
   // Users who only have user management access (e.g. Deputy CEO / HR) are redirected straight to Team management
   if (!isFullAdmin && canManageUsers) {
     redirect('/settings/team')
   }
+
+  const supabase = createClient()
+  const [{ data: isWaAdmin }, { data: waAddon }] = await Promise.all([
+    // Same rule as /settings/whatsapp itself: legacy ADMIN or manage_whatsapp.
+    (supabase.rpc as any)('is_wa_super_admin'),
+    (supabase.rpc as any)('my_whatsapp_addon'),
+  ])
+  const wa = (waAddon ?? null) as { enabled?: boolean; max_numbers?: number; used_numbers?: number } | null
+  const waEnabled = !!wa?.enabled
+  const waUsed = Number(wa?.used_numbers ?? 0)
+  const waMax = Number(wa?.max_numbers ?? 0)
 
   return (
     <div className="mx-auto max-w-6xl space-y-10 pb-20 p-8">
@@ -115,6 +122,46 @@ export default async function SettingsDashboard() {
           <p className="text-sm text-muted">تحكم كامل في جميع أجزاء النظام والتخصيصات من مكان واحد.</p>
         </div>
       </header>
+
+      {isWaAdmin === true && (
+        <section className="space-y-4">
+          <h2 className="text-lg font-bold text-ink">قنوات التواصل</h2>
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            <Link prefetch={false}
+              href="/settings/whatsapp"
+              data-testid="settings-whatsapp-card"
+              className="group flex flex-col gap-3 rounded-xl border border-line bg-surface p-5 transition-all hover:-translate-y-1 hover:border-primary/50 hover:bg-zinc-100 hover:shadow-lg hover:shadow-primary/10"
+            >
+              <div className="flex items-start justify-between gap-3">
+                <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-canvas text-primary-ink transition-colors group-hover:bg-primary-hover group-hover:text-white">
+                  <MessageCircle size={24} />
+                </div>
+                {waEnabled ? (
+                  <span data-testid="settings-whatsapp-badge" className="rounded-full bg-emerald-500/15 px-2.5 py-1 text-[11px] font-bold text-emerald-800 ring-1 ring-emerald-500/30">
+                    مفعّلة · {waUsed} من {waMax}
+                  </span>
+                ) : (
+                  <span data-testid="settings-whatsapp-badge" className="inline-flex items-center gap-1 rounded-full bg-amber-500/15 px-2.5 py-1 text-[11px] font-bold text-amber-800 ring-1 ring-amber-500/30">
+                    <Lock size={11} />مقفلة · ميزة مدفوعة
+                  </span>
+                )}
+              </div>
+              <div>
+                <h3 className="mb-1 text-base font-semibold text-ink transition-colors group-hover:text-primary-ink">
+                  أرقام واتساب (Meta API)
+                </h3>
+                <p className="text-xs leading-relaxed text-muted">
+                  {!waEnabled
+                    ? 'ربط أرقام WhatsApp Business الرسمية. تحتاج تفعيل باقة واتساب.'
+                    : waUsed === 0
+                      ? 'لم يُربط أي رقم بعد. اربط رقم شركتك لتبدأ استقبال المحادثات.'
+                      : 'إدارة الأرقام المربوطة وبيانات Meta والـ Webhook.'}
+                </p>
+              </div>
+            </Link>
+          </div>
+        </section>
+      )}
 
       {SETTINGS_NAV.map((group) => {
         const visibleItems = group.items.filter((item) => {

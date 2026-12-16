@@ -4,6 +4,7 @@ import { waPermissions } from '@/lib/whatsapp/chatAccess'
 import InboxClient from './InboxClient'
 import AddonLocked from '@/components/whatsapp/AddonLocked'
 import { getWhatsAppAddon } from '@/lib/whatsapp/addon'
+import NoNumberConnected from '@/components/whatsapp/NoNumberConnected'
 import { CHAT_SELECT, type Chat } from './types'
 
 /**
@@ -35,7 +36,7 @@ export default async function WhatsAppInboxPage() {
 
   if (!(await getWhatsAppAddon(ctx.admin, ctx.tenantId)).enabled) return <AddonLocked isAdmin={perms.waAdmin} />
 
-  const [{ data: chats }, { data: members }] = await Promise.all([
+  const [{ data: chats }, { data: members }, { data: activeNumbers }] = await Promise.all([
     (ctx.supabase as any)
       .from('chats')
       .select(CHAT_SELECT)
@@ -44,9 +45,12 @@ export default async function WhatsAppInboxPage() {
       .limit(100),
     // Names only, for "ردّ بواسطة" / assignee labels.
     (ctx.admin as any).from('profiles').select('id, full_name'),
+    (ctx.admin as any).from('phone_accounts').select('id').eq('is_deleted', false).eq('status', 'active').limit(1),
   ])
+  const hasActiveNumber = ((activeNumbers ?? []) as any[]).length > 0
+  if (!hasActiveNumber && (chats ?? []).length === 0) return <NoNumberConnected isAdmin={perms.waAdmin} variant="page" />
 
-  return (
+  const inbox = (
     <InboxClient
       initialChats={(chats ?? []) as Chat[]}
       viewer={{
@@ -57,5 +61,12 @@ export default async function WhatsAppInboxPage() {
         members: Object.fromEntries(((members ?? []) as any[]).map((m) => [m.id, m.full_name || 'بدون اسم'])),
       }}
     />
+  )
+  if (hasActiveNumber) return inbox
+  return (
+    <div className="flex h-full flex-col">
+      <NoNumberConnected isAdmin={perms.waAdmin} variant="banner" />
+      <div className="min-h-0 flex-1">{inbox}</div>
+    </div>
   )
 }
