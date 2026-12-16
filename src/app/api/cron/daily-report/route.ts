@@ -1,6 +1,6 @@
 import { createHash, timingSafeEqual } from 'crypto'
 import { NextResponse, type NextRequest } from 'next/server'
-import { createTenantAdminClient, listReportTenants } from '@/lib/supabase/tenant'
+import { createTenantAdminClient, listReportTenants, pruneWhatsAppStatusBuffer } from '@/lib/supabase/tenant'
 import { buildDailyReport } from '@/lib/reports/daily'
 import { appDateKey } from '@/lib/format/locale'
 
@@ -31,6 +31,14 @@ export async function GET(request: NextRequest) {
   const started = Date.now()
   const today = appDateKey(new Date())
   const summary = { date: today, created: 0, skipped: 0, failed: 0, remaining: 0 }
+
+  // Housekeeping (never blocks the reports).
+  try {
+    const pruned = await pruneWhatsAppStatusBuffer()
+    if (pruned) console.log(JSON.stringify({ scope: 'cron', event: 'wa_status_buffer_pruned', rows: pruned }))
+  } catch (err) {
+    console.error(JSON.stringify({ scope: 'cron', event: 'wa_status_buffer_prune_failed', error: String(err) }))
+  }
 
   let tenants: { tenant_id: string; tenant_name: string }[]
   try {

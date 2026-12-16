@@ -37,6 +37,7 @@ INSERT INTO auth.users (id, email, raw_app_meta_data, raw_user_meta_data) VALUES
 INSERT INTO user_permissions (user_id, permission_id, is_granted, tenant_id)
 SELECT '7e000000-0000-0000-0000-0000000000a1', id, true, :'w' FROM permissions WHERE name = 'manage_whatsapp';
 
+UPDATE tenants SET whatsapp_addon_enabled = true, max_whatsapp_numbers = 5 WHERE id IN (:'w', :'o');  -- W4 add-on
 INSERT INTO phone_accounts (id, display_name, meta_phone_number_id, waba_id, tenant_id) VALUES
   ('7e0000aa-0000-0000-0000-000000000001', 'Sales', '100200300', '900800700', :'w'),
   ('7e0000aa-0000-0000-0000-000000000002', 'Other', '100200399', '900800799', :'o');

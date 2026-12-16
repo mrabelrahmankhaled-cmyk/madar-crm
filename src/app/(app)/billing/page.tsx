@@ -1,5 +1,5 @@
 import { redirect } from 'next/navigation'
-import { CreditCard, Users, CalendarClock, Sparkles } from 'lucide-react'
+import { CreditCard, Users, CalendarClock, Sparkles, MessageCircle } from 'lucide-react'
 import { createClient } from '@/lib/supabase/server'
 import PlanRequestPanel from '@/components/billing/PlanRequestPanel'
 import {
@@ -45,7 +45,7 @@ export default async function BillingPage() {
     )
   }
 
-  const [plans, { data: payments }, { data: aiUsageData }] = await Promise.all([
+  const [plans, { data: payments }, { data: aiUsageData }, { data: waAddon }] = await Promise.all([
     fetchPlans(supabase),
     supabase
       .from('payment_records')
@@ -53,7 +53,14 @@ export default async function BillingPage() {
       .order('created_at', { ascending: false })
       .limit(20),
     supabase.rpc('get_my_ai_usage'),
+    supabase.rpc('my_whatsapp_addon'),
   ])
+  const wa = {
+    enabled: !!waAddon?.enabled,
+    max: Number(waAddon?.max_numbers ?? 0),
+    used: Number(waAddon?.used_numbers ?? 0),
+  }
+  const salesContact = process.env.NEXT_PUBLIC_SALES_CONTACT_URL?.trim() || null
   const aiRow = Array.isArray(aiUsageData) ? aiUsageData[0] : aiUsageData
   const aiUsed = Number(aiRow?.used) || 0
   const aiLimit: number | null = aiRow?.monthly_limit == null ? null : Number(aiRow.monthly_limit)
@@ -76,7 +83,7 @@ export default async function BillingPage() {
       </div>
 
       {/* Current subscription */}
-      <section className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
+      <section className="grid gap-4 md:grid-cols-2 xl:grid-cols-5">
         <div className="rounded-2xl border border-line bg-surface p-5">
           <p className="mb-2 flex items-center gap-2 text-sm text-muted"><CreditCard size={16} /> الباقة الحالية</p>
           <p className="text-xl font-bold text-ink">{sub.plan_name_ar ?? sub.plan_id}</p>
@@ -121,6 +128,23 @@ export default async function BillingPage() {
             </div>
           )}
           <p className="mt-2 text-xs text-muted">{aiLimit == null ? 'بلا حد شهري في باقتك.' : 'يتجدد الرصيد أول كل شهر.'}</p>
+        </div>
+
+        <div className="rounded-2xl border border-line bg-surface p-5" data-testid="whatsapp-addon-card">
+          <p className="mb-2 flex items-center gap-2 text-sm text-muted"><MessageCircle size={16} /> باقة واتساب</p>
+          {wa.enabled ? (
+            <>
+              <p className="text-xl font-bold text-ink">{wa.used.toLocaleString(APP_LOCALE)} / {wa.max.toLocaleString(APP_LOCALE)} {wa.max === 1 ? 'رقم' : 'أرقام'}</p>
+              <span className="mt-2 inline-block rounded-full bg-emerald-500/15 px-2.5 py-0.5 text-xs font-semibold text-emerald-700">مفعّلة</span>
+              {wa.used >= wa.max && <p className="mt-2 text-xs text-amber-800">وصلت للحد الأقصى. تواصل معنا لزيادة عدد الأرقام.</p>}
+            </>
+          ) : (
+            <>
+              <p className="text-xl font-bold text-ink">غير مفعّلة</p>
+              <p className="mt-2 text-xs text-muted">ميزة مدفوعة لربط أرقام واتساب الرسمية وصندوق المحادثات.</p>
+              {salesContact && <a href={salesContact} target="_blank" rel="noopener noreferrer" className="mt-2 inline-block text-xs font-semibold text-emerald-700 underline">تواصل معنا للتفعيل</a>}
+            </>
+          )}
         </div>
       </section>
 

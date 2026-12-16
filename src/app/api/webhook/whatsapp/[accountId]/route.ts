@@ -4,6 +4,7 @@ import { createTenantAdminClient, tenantForPhoneAccountId, uploadWorkspaceFile }
 import { decryptCredential } from '@/lib/whatsapp/credentials'
 import { processWebhook } from '@/lib/whatsapp/inbound'
 import { WHATSAPP_MEDIA_BUCKET } from '@/lib/whatsapp/media'
+import { getWhatsAppAddon } from '@/lib/whatsapp/addon'
 
 /**
  * Webhook of ONE WhatsApp number: /api/webhook/whatsapp/<phone_accounts.id>
@@ -93,6 +94,11 @@ export async function POST(request: NextRequest, { params }: { params: { account
     body = JSON.parse(rawBody)
   } catch {
     return NextResponse.json({ received: true }, { status: 200 }) // signed but unreadable: nothing to retry
+  }
+
+  // Paid add-on off: acknowledge (so Meta keeps the webhook healthy) but store nothing.
+  if (!(await getWhatsAppAddon(acc.admin, acc.tenantId)).enabled) {
+    return NextResponse.json({ received: true, skipped: 'addon_disabled' }, { status: 200 })
   }
 
   const { data: account } = await acc.admin

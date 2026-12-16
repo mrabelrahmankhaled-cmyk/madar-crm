@@ -241,26 +241,6 @@ export async function getTenantAdmin() {
 }
 
 /**
- * Resolve the tenant that owns a WhatsApp Cloud API phone number.
- * Used by webhooks, which have no signed-in user.
- */
-export async function tenantForMetaPhoneNumberId(phoneNumberId: string): Promise<string | null> {
-  const client = rawServiceClient() as any
-  const { data: pa } = await client
-    .from('phone_accounts')
-    .select('tenant_id')
-    .eq('meta_phone_number_id', phoneNumberId)
-    .maybeSingle()
-  if (pa?.tenant_id) return pa.tenant_id
-  const { data: wa } = await client
-    .from('wa_accounts')
-    .select('tenant_id')
-    .eq('wa_account_id', phoneNumberId)
-    .maybeSingle()
-  return wa?.tenant_id ?? null
-}
-
-/**
  * Resolve the tenant of a WhatsApp number by its phone_accounts id (the id in
  * /api/webhook/whatsapp/<id>). Deleted numbers resolve to null.
  */
@@ -304,4 +284,11 @@ export async function signWorkspaceFile(
   if (!UUID_RE.test(tenantId) || !path.startsWith(`${tenantId}/`) || path.includes('..')) return null
   const { data, error } = await rawServiceClient().storage.from(bucket).createSignedUrl(path, expiresInSeconds)
   return error ? null : data?.signedUrl ?? null
+}
+
+/** Daily maintenance: drop WhatsApp statuses that never matched a message (> 24 h). */
+export async function pruneWhatsAppStatusBuffer(): Promise<number> {
+  const { data, error } = await (rawServiceClient() as any).rpc('wa_prune_status_buffer')
+  if (error) throw new Error(`wa_prune_status_buffer failed: ${error.message}`)
+  return Number(data ?? 0)
 }

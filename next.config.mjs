@@ -1,7 +1,7 @@
 /** @type {import('next').NextConfig} */
 
-// Origins the browser talks to directly (Supabase REST / Realtime / Storage,
-// and the optional WhatsApp service used by the inbox).
+// Origins the browser talks to directly (Supabase REST / Realtime / Storage).
+// WhatsApp goes through our own server (/api/whatsapp/send), never the browser.
 const originOf = (url) => {
   try {
     return url ? new URL(url).origin : null
@@ -10,7 +10,6 @@ const originOf = (url) => {
   }
 }
 const supabaseOrigin = originOf(process.env.NEXT_PUBLIC_SUPABASE_URL)
-const waServiceOrigin = originOf(process.env.NEXT_PUBLIC_WA_SERVICE_URL)
 const supabaseWs = supabaseOrigin ? supabaseOrigin.replace(/^http/, 'ws') : null
 const list = (...items) => items.filter(Boolean).join(' ')
 
@@ -30,7 +29,7 @@ const csp = [
   `img-src ${list("'self'", 'data:', 'blob:', supabaseOrigin)}`,
   `media-src ${list("'self'", 'blob:', supabaseOrigin)}`,
   "font-src 'self' data:",
-  `connect-src ${list("'self'", supabaseOrigin, supabaseWs, waServiceOrigin)}`,
+  `connect-src ${list("'self'", supabaseOrigin, supabaseWs)}`,
   "worker-src 'self' blob:",
   "manifest-src 'self'",
 ].join('; ')

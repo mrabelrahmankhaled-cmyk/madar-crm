@@ -3,6 +3,8 @@ import { getTenantAdmin, TenantAccessError } from '@/lib/supabase/tenant'
 import { isCredentialsKeyConfigured } from '@/lib/whatsapp/credentials'
 import { loadWhatsAppNumbers, loadWorkspaceMembers } from '@/lib/whatsapp/numbers'
 import MetaNumbersClient from './MetaNumbersClient'
+import AddonLocked from '@/components/whatsapp/AddonLocked'
+import { getWhatsAppAddon } from '@/lib/whatsapp/addon'
 
 /**
  * /settings/whatsapp: WhatsApp Cloud API numbers of the workspace (self-serve).
@@ -31,6 +33,16 @@ export default async function WhatsAppNumbersPage() {
     )
   }
 
+  const addon = await getWhatsAppAddon(ctx.admin, ctx.tenantId)
+  if (!addon.enabled) return <AddonLocked isAdmin />
+
   const [numbers, members] = await Promise.all([loadWhatsAppNumbers(ctx.admin), loadWorkspaceMembers(ctx.admin)])
-  return <MetaNumbersClient initialNumbers={numbers} members={members} keyConfigured={isCredentialsKeyConfigured()} />
+  return (
+    <MetaNumbersClient
+      initialNumbers={numbers}
+      members={members}
+      keyConfigured={isCredentialsKeyConfigured()}
+      maxNumbers={addon.maxNumbers}
+    />
+  )
 }

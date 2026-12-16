@@ -4,6 +4,7 @@
 //  * Replying also needs reply_whatsapp_chats (or WhatsApp admin).
 import { getTenantAdmin, TenantAccessError } from '@/lib/supabase/tenant'
 import { decryptCredential } from '@/lib/whatsapp/credentials'
+import { ADDON_DISABLED_MESSAGE, getWhatsAppAddon } from '@/lib/whatsapp/addon'
 
 export type WaPerms = { waAdmin: boolean; view: boolean; reply: boolean; addClients: boolean }
 
@@ -35,7 +36,7 @@ export async function waPermissions(supabase: any): Promise<WaPerms> {
 
 export type ChatAccess =
   | { ok: true; ctx: Awaited<ReturnType<typeof getTenantAdmin>>; chat: ChatRow; perms: WaPerms }
-  | { ok: false; status: number; error: string }
+  | { ok: false; status: number; error: string; code?: string }
 
 /** Loads a chat through the user's RLS client (so scope is enforced by the database). */
 export async function loadChatForUser(chatId: string, need: 'view' | 'reply'): Promise<ChatAccess> {
@@ -47,7 +48,9 @@ export async function loadChatForUser(chatId: string, need: 'view' | 'reply'): P
     if (e instanceof TenantAccessError) return { ok: false, status: 401, error: 'سجّل الدخول أولًا.' }
     throw e
   }
-  const perms = await waPermissions(ctx.supabase)
+  const [perms, addon] = await Promise.all([waPermissions(ctx.supabase), getWhatsAppAddon(ctx.admin, ctx.tenantId)])
+  // Paid add-on off: every inbox action (send, templates, convert, ...) is refused.
+  if (!addon.enabled) return { ok: false, status: 403, error: ADDON_DISABLED_MESSAGE, code: 'ADDON_DISABLED' }
   if (!perms.view && !perms.waAdmin) return { ok: false, status: 403, error: 'ليس لديك صلاحية مشاهدة محادثات واتساب.' }
   const { data: chat } = await (ctx.supabase as any).from('chats').select(CHAT_COLUMNS).eq('id', chatId).maybeSingle()
   if (!chat) return { ok: false, status: 404, error: 'المحادثة غير موجودة أو خارج نطاقك.' }

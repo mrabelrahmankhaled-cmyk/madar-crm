@@ -156,8 +156,4 @@ Run it before every deploy that touches `supabase/migrations`.
 
 ## Not done yet
 
-* `whatsapp-service/` still uses one WhatsApp number from env vars. Per-tenant
-  numbers and tokens are the next WhatsApp milestone.
-* The `whatsapp_media` storage bucket is public. Make it private and prefix
-  paths with `tenant_id`.
 * Phase 2.3: `/super-admin` UI on top of the platform RPCs.

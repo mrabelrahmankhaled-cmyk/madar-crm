@@ -51,7 +51,7 @@ export async function POST(request: NextRequest) {
   }
 
   const access = await loadChatForUser(input.chat_id, 'reply')
-  if (!access.ok) return fail(access.status, access.error)
+  if (!access.ok) return fail(access.status, access.error, access.code)
   const { ctx, chat } = access
   const admin = ctx.admin as any
 

@@ -125,3 +125,19 @@ export async function setTenantStatus(
   })
   return error ? fail('status', error.message) : done()
 }
+
+/** Paid WhatsApp add-on of a workspace (logged in platform_audit_log and the workspace's sys_audit_logs). */
+export async function setWhatsAppAddon(tenantId: string, enabled: boolean, maxNumbers: number): Promise<PlatformResult> {
+  const parsed = z
+    .object({ tenantId: uuid, enabled: z.boolean(), maxNumbers: z.number().int().min(0).max(100) })
+    .safeParse({ tenantId, enabled, maxNumbers })
+  if (!parsed.success) return { success: false, error: 'يجب أن يكون عدد الأرقام بين 0 و100.' }
+  const supabase = await platformClientOrNull()
+  if (!supabase) return DENIED
+  const { error } = await supabase.rpc('admin_set_whatsapp_addon', {
+    p_tenant_id: tenantId,
+    p_enabled: enabled,
+    p_max_numbers: maxNumbers,
+  })
+  return error ? fail('whatsapp', error.message) : done()
+}

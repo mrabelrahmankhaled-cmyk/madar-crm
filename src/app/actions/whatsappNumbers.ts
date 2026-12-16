@@ -17,10 +17,11 @@ import {
 } from '@/lib/whatsapp/credentials'
 import { activateNumber } from '@/lib/whatsapp/graph'
 import { loadWhatsAppNumbers, webhookUrlFor, type WhatsAppNumberView } from '@/lib/whatsapp/numbers'
+import { ADDON_DISABLED_MESSAGE, ADDON_LIMIT_MESSAGE, addonErrorMessage, getWhatsAppAddon } from '@/lib/whatsapp/addon'
 
 type Result<T = undefined> =
   | { success: true; data: T }
-  | { success: false; error: string; fieldErrors?: Record<string, string> }
+  | { success: false; error: string; code?: string; fieldErrors?: Record<string, string> }
 
 const NO_KEY = 'مفتاح تشفير بيانات واتساب غير مضبوط على الخادم (WA_CREDENTIALS_KEY). تواصل مع الدعم الفني.'
 const FORBIDDEN = 'ليس لديك صلاحية إدارة أرقام واتساب.'
@@ -74,6 +75,11 @@ export async function saveWhatsAppNumber(input: SaveWhatsAppNumberInput): Promis
   const ctx = await requireWaAdmin()
   if (!ctx) return { success: false, error: FORBIDDEN }
   if (!isCredentialsKeyConfigured()) return { success: false, error: NO_KEY }
+  const addon = await getWhatsAppAddon(ctx.admin, ctx.tenantId)
+  if (!addon.enabled) return { success: false, code: 'ADDON_DISABLED', error: ADDON_DISABLED_MESSAGE }
+  if (!input?.id && addon.usedNumbers >= addon.maxNumbers) {
+    return { success: false, code: 'NUMBER_LIMIT', error: ADDON_LIMIT_MESSAGE(addon.maxNumbers) }
+  }
 
   const parsed = saveSchema.safeParse(input)
   // A new number needs both secrets (reported together with the other fields).
@@ -116,7 +122,12 @@ export async function saveWhatsAppNumber(input: SaveWhatsAppNumberInput): Promis
         })
         .select('id')
         .single()
-      if (error || !row) return { success: false, error: duplicateOr(error, 'تعذّر حفظ الرقم.') }
+      if (error || !row) {
+        // The database re-checks the add-on and the limit (two tabs adding at once).
+        const addonErr = addonErrorMessage(error, addon.maxNumbers)
+        if (addonErr) return { success: false, code: 'NUMBER_LIMIT', error: addonErr }
+        return { success: false, error: duplicateOr(error, 'تعذّر حفظ الرقم.') }
+      }
 
       const { error: credErr } = await admin.from('phone_account_credentials').insert({
         phone_account_id: row.id,
@@ -190,6 +201,7 @@ export async function activateWhatsAppNumber(id: string): Promise<Result<Activat
   if (!ctx) return { success: false, error: FORBIDDEN }
   if (!UUID_RE.test(id)) return { success: false, error: NOT_FOUND }
   if (!isCredentialsKeyConfigured()) return { success: false, error: NO_KEY }
+  if (!(await getWhatsAppAddon(ctx.admin, ctx.tenantId)).enabled) return { success: false, code: 'ADDON_DISABLED', error: ADDON_DISABLED_MESSAGE }
   const admin = ctx.admin as any
 
   const { data: acc } = await admin
@@ -262,6 +274,7 @@ export async function regenerateVerifyToken(id: string): Promise<Result<undefine
   if (!ctx) return { success: false, error: FORBIDDEN }
   if (!UUID_RE.test(id)) return { success: false, error: NOT_FOUND }
   if (!isCredentialsKeyConfigured()) return { success: false, error: NO_KEY }
+  if (!(await getWhatsAppAddon(ctx.admin, ctx.tenantId)).enabled) return { success: false, code: 'ADDON_DISABLED', error: ADDON_DISABLED_MESSAGE }
   const admin = ctx.admin as any
   const { data: acc } = await admin.from('phone_accounts').select('id').eq('id', id).eq('is_deleted', false).maybeSingle()
   if (!acc) return { success: false, error: NOT_FOUND }

@@ -3,7 +3,7 @@
 import { useMemo, useState, useTransition } from 'react'
 import { useRouter } from 'next/navigation'
 import { Loader2, MessageCircle, Search, Settings2, ShieldAlert } from 'lucide-react'
-import { extendTrial, setSeatOverride, setTenantStatus } from '@/app/actions/platform'
+import { extendTrial, setSeatOverride, setTenantStatus, setWhatsAppAddon } from '@/app/actions/platform'
 import { formatDate } from '@/lib/billing/subscription'
 import { PLAN_NAMES, endsWithinDays, tenantEndDate, waLink, type TenantRow } from '@/lib/platform/format'
 import ActivatePlanForm from './ActivatePlanForm'
@@ -149,6 +149,11 @@ export default function TenantsDirectory({
                         استثنائي
                       </span>
                     )}
+                    {t.whatsapp_addon_enabled && (
+                      <span data-testid="wa-badge" className="mr-2 rounded-full bg-emerald-500/15 px-2 py-0.5 text-[11px] font-semibold text-emerald-700" title="باقة واتساب مفعّلة">
+                        واتساب {t.whatsapp_numbers_used}/{t.max_whatsapp_numbers}
+                      </span>
+                    )}
                   </td>
                   <td className={`whitespace-nowrap px-4 py-3 text-xs ${soon ? 'font-semibold text-amber-700' : 'text-zinc-700'}`}>
                     {formatDate(end)}
@@ -177,7 +182,7 @@ export default function TenantsDirectory({
 
 // ─────────────────────────────────────────────────────────────────────────────
 
-type Section = 'plan' | 'trial' | 'seats' | 'status'
+type Section = 'plan' | 'trial' | 'seats' | 'whatsapp' | 'status'
 
 function ManageTenantDialog({ tenant, onClose }: { tenant: TenantRow; onClose: () => void }) {
   const router = useRouter()
@@ -187,6 +192,8 @@ function ManageTenantDialog({ tenant, onClose }: { tenant: TenantRow; onClose: (
   const [isPending, startTransition] = useTransition()
   const [customDays, setCustomDays] = useState('')
   const [seats, setSeats] = useState(tenant.seat_limit_override != null ? String(tenant.seat_limit_override) : '')
+  const [waEnabled, setWaEnabled] = useState(tenant.whatsapp_addon_enabled)
+  const [waMax, setWaMax] = useState(String(tenant.max_whatsapp_numbers ?? 1))
   const [confirmSuspend, setConfirmSuspend] = useState(false)
   const [suspendReason, setSuspendReason] = useState('')
 
@@ -206,6 +213,7 @@ function ManageTenantDialog({ tenant, onClose }: { tenant: TenantRow; onClose: (
     { id: 'plan', label: 'الباقة والدفع' },
     { id: 'trial', label: 'التجربة' },
     { id: 'seats', label: 'حد الموظفين' },
+    { id: 'whatsapp', label: 'واتساب' },
     { id: 'status', label: 'حالة الحساب' },
   ]
 
@@ -276,6 +284,34 @@ function ManageTenantDialog({ tenant, onClose }: { tenant: TenantRow; onClose: (
                 </button>
               </div>
             </div>
+          </div>
+        )}
+
+        {section === 'whatsapp' && (
+          <div className="space-y-3">
+            <p className="text-sm text-muted">
+              باقة واتساب الرسمية (Cloud API): ربط الأرقام وصندوق المحادثات والإرسال. عدد الأرقام المربوطة حاليًا: {tenant.whatsapp_numbers_used}.
+              إيقاف الباقة لا يحذف الأرقام أو المحادثات، لكنه يوقف الإرسال والاستقبال.
+            </p>
+            <label className="flex items-center gap-2 text-sm text-ink">
+              <input type="checkbox" role="switch" name="wa_enabled" checked={waEnabled} onChange={(e) => setWaEnabled(e.target.checked)} className="h-4 w-4 accent-emerald-600" />
+              تفعيل باقة واتساب
+            </label>
+            <div className="flex flex-wrap items-center gap-2">
+              <input name="wa_max" value={waMax} onChange={(e) => setWaMax(e.target.value)} inputMode="numeric" dir="ltr"
+                className={`${inputCls} w-32`} placeholder="عدد الأرقام" aria-label="الحد الأقصى لأرقام واتساب" />
+              <button type="button" disabled={isPending} className={btnPrimary}
+                onClick={() => {
+                  const n = Number(waMax)
+                  if (!Number.isInteger(n) || n < 0 || n > 100) { setError('أدخل عدد أرقام بين 0 و100.'); return }
+                  run(() => setWhatsAppAddon(tenant.id, waEnabled, n), waEnabled ? `تم تفعيل باقة واتساب بحد ${n} ${n === 1 ? 'رقم' : 'أرقام'}.` : 'تم إيقاف باقة واتساب.')
+                }}>
+                حفظ إعدادات واتساب
+              </button>
+            </div>
+            {waEnabled && Number(waMax) < tenant.whatsapp_numbers_used && (
+              <p className="text-xs text-amber-800">الحد أقل من الأرقام المربوطة حاليًا: الأرقام الحالية تبقى، ولا يمكن إضافة أرقام جديدة.</p>
+            )}
           </div>
         )}
 

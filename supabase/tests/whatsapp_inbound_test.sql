@@ -40,6 +40,7 @@ SELECT id AS rep_role FROM roles WHERE tenant_id = :'t' AND name = 'موظفة �
 INSERT INTO auth.users (id, email, raw_app_meta_data, raw_user_meta_data) VALUES
   ('7f000000-0000-0000-0000-0000000000a1', 'rep@in.test', json_build_object('tenant_id', :'t', 'role', 'SALES_REP', 'dynamic_role_id', :'rep_role')::jsonb, '{"full_name":"Rep In"}');
 
+UPDATE tenants SET whatsapp_addon_enabled = true, max_whatsapp_numbers = 5 WHERE id IN (:'t', :'t2');  -- W4 add-on
 INSERT INTO phone_accounts (id, display_name, meta_phone_number_id, waba_id, tenant_id) VALUES
   ('7f0000aa-0000-0000-0000-000000000001', 'Manual', '500000001', '600000001', :'t'),
   ('7f0000aa-0000-0000-0000-000000000002', 'Ads',    '500000002', '600000001', :'t'),

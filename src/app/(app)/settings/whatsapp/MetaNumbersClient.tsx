@@ -11,7 +11,7 @@ import {
 } from '@/app/actions/whatsappNumbers'
 import type { WhatsAppNumberView, WorkspaceMember } from '@/lib/whatsapp/numbers'
 
-type Props = { initialNumbers: WhatsAppNumberView[]; members: WorkspaceMember[]; keyConfigured: boolean }
+type Props = { initialNumbers: WhatsAppNumberView[]; members: WorkspaceMember[]; keyConfigured: boolean; maxNumbers: number }
 
 type FormState = {
   id?: string
@@ -345,7 +345,7 @@ function NumberCard({ n, onEdit, onChanged }: {
   )
 }
 
-export default function MetaNumbersClient({ initialNumbers, members, keyConfigured }: Props) {
+export default function MetaNumbersClient({ initialNumbers, members, keyConfigured, maxNumbers }: Props) {
   const [numbers, setNumbers] = useState(initialNumbers)
   const [form, setForm] = useState<{ initial: FormState; editing: WhatsAppNumberView | null } | null>(null)
   const [refreshing, start] = useTransition()
@@ -355,6 +355,8 @@ export default function MetaNumbersClient({ initialNumbers, members, keyConfigur
     if (r.success) setNumbers(r.data)
   })
 
+  const atLimit = numbers.length >= maxNumbers
+  const canAdd = keyConfigured && !atLimit
   const openNew = () => setForm({ initial: EMPTY_FORM, editing: null })
   const openEdit = (n: WhatsAppNumberView) => setForm({
     editing: n,
@@ -375,13 +377,17 @@ export default function MetaNumbersClient({ initialNumbers, members, keyConfigur
             <div>
               <h1 className="text-2xl font-bold text-ink">أرقام واتساب</h1>
               <p className="text-sm text-muted">ربط أرقام WhatsApp Business الرسمية (Cloud API) بحساب ميتا الخاص بشركتك</p>
+              <p data-testid="numbers-usage" className={`mt-1 text-xs font-semibold ${atLimit ? 'text-amber-800' : 'text-emerald-800'}`}>
+                باقة واتساب: {numbers.length} من {maxNumbers} {maxNumbers === 1 ? 'رقم' : 'أرقام'}
+                {atLimit && ' · وصلت للحد الأقصى، تواصل معنا لزيادة عدد الأرقام'}
+              </p>
             </div>
           </div>
           <div className="flex gap-3">
             <button type="button" onClick={refresh} disabled={refreshing} className="inline-flex items-center gap-2 rounded-xl border border-line bg-surface px-4 py-2.5 text-sm text-ink hover:bg-canvas disabled:opacity-50">
               <RefreshCw size={15} className={refreshing ? 'animate-spin' : ''} />تحديث
             </button>
-            <button type="button" onClick={openNew} disabled={!keyConfigured} className="inline-flex items-center gap-2 rounded-xl bg-primary-solid px-5 py-2.5 text-sm font-bold text-white hover:bg-primary-solid-hover disabled:opacity-50">
+            <button type="button" onClick={openNew} disabled={!canAdd} className="inline-flex items-center gap-2 rounded-xl bg-primary-solid px-5 py-2.5 text-sm font-bold text-white hover:bg-primary-solid-hover disabled:opacity-50">
               <Plus size={18} />إضافة رقم
             </button>
           </div>
@@ -411,7 +417,7 @@ export default function MetaNumbersClient({ initialNumbers, members, keyConfigur
           !form && (
             <div className="rounded-2xl border border-dashed border-line bg-surface p-10 text-center">
               <p className="text-sm text-muted">لا توجد أرقام مربوطة بعد.</p>
-              <button type="button" onClick={openNew} disabled={!keyConfigured} className="mt-4 inline-flex items-center gap-2 rounded-xl bg-primary-solid px-5 py-2.5 text-sm font-bold text-white hover:bg-primary-solid-hover disabled:opacity-50">
+              <button type="button" onClick={openNew} disabled={!canAdd} className="mt-4 inline-flex items-center gap-2 rounded-xl bg-primary-solid px-5 py-2.5 text-sm font-bold text-white hover:bg-primary-solid-hover disabled:opacity-50">
                 <Plus size={16} />إضافة أول رقم
               </button>
             </div>

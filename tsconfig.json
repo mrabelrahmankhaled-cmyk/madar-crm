@@ -37,7 +37,6 @@
     "node_modules",
     ".next",
     "CallEngineApp",
-    "whatsapp-service",
     "test-permissions.ts"
   ]
 }

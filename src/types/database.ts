@@ -78,9 +78,6 @@ export type CrmModule = 'LEADS' | 'CONTACTS' | 'DEALS' | 'ACCOUNTS'
  */
 export type AuditAction = 'INSERT' | 'UPDATE' | 'DELETE' | 'WHATSAPP_CHAT' | 'MASS_TRANSFER'
 
-export type WaMessageDirection = 'inbound' | 'outbound'
-export type WaMessageType = 'text' | 'image' | 'document' | 'template'
-export type WaMessageStatus = 'sent' | 'delivered' | 'read' | 'failed'
 
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -344,98 +341,6 @@ export interface Database {
         }
       }
 
-      // ── wa_accounts ───────────────────────────────────────────────────────
-      wa_accounts: {
-        Row: {
-          id: string
-          phone_number: string
-          display_name: string
-          wa_account_id: string
-          access_token: string
-          is_active: boolean
-          created_at: string
-          updated_at: string
-        }
-        Insert: {
-          id?: string
-          phone_number: string
-          display_name: string
-          wa_account_id: string
-          access_token: string
-          is_active?: boolean
-          created_at?: string
-          updated_at?: string
-        }
-        Update: {
-          phone_number?: string
-          display_name?: string
-          wa_account_id?: string
-          access_token?: string
-          is_active?: boolean
-          updated_at?: string
-        }
-      }
-
-      // ── wa_conversations ──────────────────────────────────────────────────
-      wa_conversations: {
-        Row: {
-          id: string
-          lead_id: string
-          wa_account_id: string
-          last_message_at: string | null
-          unread_count: number
-          created_at: string
-          updated_at: string
-        }
-        Insert: {
-          id?: string
-          lead_id: string
-          wa_account_id: string
-          last_message_at?: string | null
-          unread_count?: number
-          created_at?: string
-          updated_at?: string
-        }
-        Update: {
-          lead_id?: string
-          wa_account_id?: string
-          last_message_at?: string | null
-          unread_count?: number
-          updated_at?: string
-        }
-      }
-
-      // ── wa_messages ───────────────────────────────────────────────────────
-      wa_messages: {
-        Row: {
-          id: string
-          conversation_id: string
-          meta_message_id: string
-          direction: WaMessageDirection
-          message_type: WaMessageType
-          content: Json
-          status: WaMessageStatus | null
-          created_at: string
-        }
-        Insert: {
-          id?: string
-          conversation_id: string
-          meta_message_id: string
-          direction: WaMessageDirection
-          message_type: WaMessageType
-          content: Json
-          status?: WaMessageStatus | null
-          created_at?: string
-        }
-        Update: {
-          conversation_id?: string
-          meta_message_id?: string
-          direction?: WaMessageDirection
-          message_type?: WaMessageType
-          content?: Json
-          status?: WaMessageStatus | null
-        }
-      },
       // ── system_settings ───────────────────────────────────────────────────
       system_settings: {
         Row: {
@@ -492,9 +397,6 @@ export interface Database {
     Enums: {
       app_role: AppRole
       custom_field_type: CustomFieldType
-      wa_message_direction: WaMessageDirection
-      wa_message_type: WaMessageType
-      wa_message_status: WaMessageStatus
     }
   }
 }
@@ -521,18 +423,6 @@ export type AuditLog    = Database['public']['Tables']['audit_logs']['Row']
 
 export type LeadNote       = Database['public']['Tables']['lead_notes']['Row']
 export type LeadNoteInsert = Database['public']['Tables']['lead_notes']['Insert']
-
-export type WaAccount        = Database['public']['Tables']['wa_accounts']['Row']
-export type WaAccountInsert  = Database['public']['Tables']['wa_accounts']['Insert']
-export type WaAccountUpdate  = Database['public']['Tables']['wa_accounts']['Update']
-
-export type WaConversation        = Database['public']['Tables']['wa_conversations']['Row']
-export type WaConversationInsert  = Database['public']['Tables']['wa_conversations']['Insert']
-export type WaConversationUpdate  = Database['public']['Tables']['wa_conversations']['Update']
-
-export type WaMessage        = Database['public']['Tables']['wa_messages']['Row']
-export type WaMessageInsert  = Database['public']['Tables']['wa_messages']['Insert']
-export type WaMessageUpdate  = Database['public']['Tables']['wa_messages']['Update']
 
 export type SystemSetting        = Database['public']['Tables']['system_settings']['Row']
 

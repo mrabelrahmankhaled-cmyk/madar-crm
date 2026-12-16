@@ -47,6 +47,9 @@ export interface TenantRow {
   contact_phone: string | null
   pending_payments: number
   created_at: string
+  whatsapp_addon_enabled: boolean
+  max_whatsapp_numbers: number
+  whatsapp_numbers_used: number
 }
 
 export interface PaymentRow {

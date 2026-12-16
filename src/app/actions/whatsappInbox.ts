@@ -14,7 +14,7 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 /** Opening a chat clears its unread counter. */
 export async function markChatRead(chatId: string): Promise<Result> {
   const a = await loadChatForUser(chatId, 'view')
-  if (!a.ok) return { success: false, error: a.error }
+  if (!a.ok) return { success: false, error: a.error, code: a.code }
   await (a.ctx.admin as any).from('chats').update({ unread_count: 0 }).eq('id', chatId)
   return { success: true, data: undefined }
 }
@@ -22,7 +22,7 @@ export async function markChatRead(chatId: string): Promise<Result> {
 /** "تولّي المحادثة": the current user handles the chat (or releases it). */
 export async function setChatAssignment(chatId: string, take: boolean): Promise<Result<{ assigned_to: string | null; previous: string | null }>> {
   const a = await loadChatForUser(chatId, 'reply')
-  if (!a.ok) return { success: false, error: a.error }
+  if (!a.ok) return { success: false, error: a.error, code: a.code }
   const { ctx, chat } = a
   const admin = ctx.admin as any
   if (!take && chat.assigned_to && chat.assigned_to !== ctx.user.id && !a.perms.waAdmin) {
@@ -42,7 +42,7 @@ export async function setChatAssignment(chatId: string, take: boolean): Promise<
 /** "تحويل لعميل": creates a lead from the chat (needs add_clients) and links it. */
 export async function convertChatToLead(chatId: string): Promise<Result<{ lead_id: string; lead_name: string }>> {
   const a = await loadChatForUser(chatId, 'view')
-  if (!a.ok) return { success: false, error: a.error }
+  if (!a.ok) return { success: false, error: a.error, code: a.code }
   const { ctx, chat, perms } = a
   if (!perms.addClients) return { success: false, error: 'ليس لديك صلاحية إضافة عملاء جدد.' }
   if (chat.lead_id) return { success: false, error: 'المحادثة مربوطة بعميل بالفعل.' }
@@ -73,7 +73,7 @@ export async function convertChatToLead(chatId: string): Promise<Result<{ lead_i
 export async function linkChatToLead(chatId: string, leadId: string): Promise<Result<{ lead_id: string; lead_name: string }>> {
   if (!UUID_RE.test(leadId || '')) return { success: false, error: 'العميل غير موجود.' }
   const a = await loadChatForUser(chatId, 'reply')
-  if (!a.ok) return { success: false, error: a.error }
+  if (!a.ok) return { success: false, error: a.error, code: a.code }
   const { data: lead } = await (a.ctx.supabase as any).from('leads').select('id, lead_name, deleted_at').eq('id', leadId).maybeSingle()
   if (!lead || lead.deleted_at) return { success: false, error: 'العميل غير موجود أو خارج نطاقك.' }
   const { error } = await (a.ctx.admin as any).from('chats').update({ lead_id: lead.id }).eq('id', chatId)
@@ -84,7 +84,7 @@ export async function linkChatToLead(chatId: string, leadId: string): Promise<Re
 /** Leads (in the user's scope) to link a chat to; empty term = same phone number. */
 export async function searchLeadsForChat(chatId: string, term: string): Promise<Result<{ id: string; lead_name: string; unified_phone: string }[]>> {
   const a = await loadChatForUser(chatId, 'view')
-  if (!a.ok) return { success: false, error: a.error }
+  if (!a.ok) return { success: false, error: a.error, code: a.code }
   const filter = buildLeadSearchOrFilter(term?.trim() ? term : a.chat.customer_phone.slice(-9))
   if (!filter) return { success: true, data: [] }
   const { data } = await (a.ctx.supabase as any)
@@ -99,7 +99,7 @@ export async function searchLeadsForChat(chatId: string, term: string): Promise<
 /** Approved templates of the chat's number (cached 10 minutes; refresh = reload from Meta). */
 export async function listChatTemplates(chatId: string, refresh = false): Promise<Result<TemplateView[]>> {
   const a = await loadChatForUser(chatId, 'reply')
-  if (!a.ok) return { success: false, error: a.error }
+  if (!a.ok) return { success: false, error: a.error, code: a.code }
   const acc = await loadSendingAccount(a.ctx.admin, a.chat.phone_account_id)
   if (!acc.ok) return { success: false, error: acc.error }
   const r = await approvedTemplates(a.chat.phone_account_id, acc.account.waba_id, acc.creds, { refresh })

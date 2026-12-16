@@ -60,6 +60,7 @@ INSERT INTO auth.users (id, email, raw_app_meta_data, raw_user_meta_data) VALUES
 UPDATE profiles SET team_id = '9b0000a0-0000-0000-0000-00000000000a' WHERE id IN ('9b000000-0000-0000-0000-0000000000a1', '9b000000-0000-0000-0000-0000000000a2');
 UPDATE profiles SET team_id = '9b0000a0-0000-0000-0000-00000000000b' WHERE id IN ('9b000000-0000-0000-0000-0000000000b1', '9b000000-0000-0000-0000-0000000000b2');
 
+UPDATE tenants SET whatsapp_addon_enabled = true, max_whatsapp_numbers = 5 WHERE id IN (:'t', :'t2');  -- W4 add-on
 INSERT INTO phone_accounts (id, display_name, meta_phone_number_id, waba_id, tenant_id) VALUES
   ('9b0000aa-0000-0000-0000-000000000001', 'Sales', '700000001', '800000001', :'t'),
   ('9b0000aa-0000-0000-0000-000000000002', 'Other', '700000002', '800000002', :'t2');
@@ -169,7 +170,10 @@ SELECT pg_temp.check(wa_mark_sent(:'t2', :'m1', 'wamid.HIJACK') IS NULL, 'anothe
 SELECT pg_temp.check(NOT wa_apply_status(:'t2', 'wamid.FAST', 'failed', now()) AND NOT EXISTS (SELECT 1 FROM wa_status_buffer WHERE wa_message_id = 'wamid.FAST'),
                      'status of an existing wamid from another workspace: neither applied nor buffered');
 
+-- Re-run check rolled back: a later migration replaces wa_apply_status.
+BEGIN;
 \i migrations/20260113000001_whatsapp_inbox.sql
 SELECT pg_temp.check((SELECT count(*) FROM permissions WHERE name IN ('view_whatsapp_chats', 'reply_whatsapp_chats')) = 2, 'migration re-runs cleanly (no duplicate permissions)');
+ROLLBACK;
 
 \echo ALL WHATSAPP INBOX TESTS PASSED

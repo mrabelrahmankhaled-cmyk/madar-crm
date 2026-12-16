@@ -2,6 +2,8 @@ import { redirect } from 'next/navigation'
 import { getTenantAdmin, TenantAccessError } from '@/lib/supabase/tenant'
 import { waPermissions } from '@/lib/whatsapp/chatAccess'
 import InboxClient from './InboxClient'
+import AddonLocked from '@/components/whatsapp/AddonLocked'
+import { getWhatsAppAddon } from '@/lib/whatsapp/addon'
 import { CHAT_SELECT, type Chat } from './types'
 
 /**
@@ -30,6 +32,8 @@ export default async function WhatsAppInboxPage() {
       </div>
     )
   }
+
+  if (!(await getWhatsAppAddon(ctx.admin, ctx.tenantId)).enabled) return <AddonLocked isAdmin={perms.waAdmin} />
 
   const [{ data: chats }, { data: members }] = await Promise.all([
     (ctx.supabase as any)

@@ -133,9 +133,11 @@ where n.nspname = 'public' and c.relkind = 'r' and not c.relrowsecurity;
 | `GEMINI_MODEL` | default `gemini-3.5-flash-lite` |
 | `GEMINI_FALLBACK_MODELS` | ordered, comma-separated, e.g. `gemini-3.1-flash-lite,gemini-3.6-flash,gemini-3.5-flash,gemini-3.7-flash` (cheapest first) |
 | `GEMINI_CALL_TIMEOUT_MS` | default `8000` (per attempt) |
-| `WA_VERIFY_TOKEN` | WhatsApp Cloud API webhook verification (only when you connect Meta) |
-| `META_APP_SECRET` | WhatsApp webhook signature check — **required** once Meta is connected (webhook refuses unsigned requests) |
-| `NEXT_PUBLIC_WA_SERVICE_URL` | URL of the separate `whatsapp-service` (QR sessions) if you deploy it |
+| `WA_CREDENTIALS_KEY` | **required for WhatsApp**: 32 random bytes (base64) that encrypt each workspace's Meta credentials (see 7j). Same value in every environment sharing the database |
+| `META_GRAPH_VERSION` | default `v26.0` |
+| `WA_MEDIA_MAX_BYTES` | default 20 MB — largest inbound WhatsApp file stored |
+
+> Each workspace enters its own Meta credentials in **Settings → WhatsApp**: there are no global `WA_VERIFY_TOKEN` / `META_APP_SECRET` / `NEXT_PUBLIC_WA_SERVICE_URL` variables any more (delete them from Vercel).
 
 > `NEXT_PUBLIC_*` values are baked in at build time → after changing any of them, **Redeploy**.
 >
@@ -262,7 +264,7 @@ WHERE schemaname = 'storage' AND tablename = 'objects' AND policyname LIKE 'what
 -- whatsapp_media: upload to own workspace | INSERT
 ```
 
-Note for the WhatsApp go-live step: `whatsapp-service` must also store inbound files under `<tenant_id>/inbound/...`.
+Inbound WhatsApp files are stored by the webhook under `<tenant_id>/inbound/<number id>/...` (see 7k).
 
 ## 7f. Session context & team performance (performance)
 
@@ -375,6 +377,18 @@ Migration `20260113000001_whatsapp_inbox.sql`. **Push it before the code** (the 
 * Sending (text, image, video, audio, document, approved templates) uses Graph v26.0 with the number's own token. The message is saved as **pending** first, then gets Meta's id (**sent**) or **failed** with Meta's reason. A status that arrives before Meta's reply is kept in `wa_status_buffer` and applied right after.
 * Free text / media only within 24 hours of the customer's last message; after that (or before the customer ever wrote) only approved templates. Templates are read from `/{WABA_ID}/message_templates?status=APPROVED` and cached 10 minutes (refresh button in the picker). Templates with media headers or dynamic URL buttons are listed but not sendable yet.
 * Attachments are uploaded to the private bucket at `<tenant_id>/outbound/<number id>/...`; Meta receives a 1-hour signed link. Everything in the inbox is shown through short-lived signed URLs.
+
+## 7m. WhatsApp paid add-on and legacy cleanup (W4)
+
+Migration `20260114000001_whatsapp_addon_cleanup.sql`. **Push it before the code** (the new code reads `tenants.whatsapp_addon_enabled` and calls `admin_set_whatsapp_addon`).
+
+* **Add-on per workspace:** `tenants.whatsapp_addon_enabled` (default off) and `max_whatsapp_numbers` (default 1, 0..100), set only by the platform admin in **/super-admin/tenants → إدارة → واتساب** (logged in the platform audit log and in the workspace's own audit log). Workspaces that already had a connected number are switched on by the migration (limit = their number count).
+* **When the add-on is off:** Settings → WhatsApp and the inbox show "ميزة مدفوعة"; adding / activating numbers, sending, templates, convert / link answer 403 on the server; the webhook answers 200 to Meta but stores nothing (no messages, no media). Numbers and chats are kept and work again when the add-on is switched back on.
+* **Number limit:** enforced on the server and by a database trigger that locks the workspace row (two simultaneous "add number" requests cannot both pass). Lowering the limit keeps existing numbers; only new ones are refused.
+* **/billing** shows the add-on status and "used / limit".
+* `wa_status_buffer`: statuses that never matched a message are deleted after 24 hours (when new statuses arrive and in the daily cron).
+* **Removed:** the `whatsapp-service/` app (QR sessions), the QR settings screens, the old global `/api/webhook/whatsapp` route, the `wa_accounts` / `wa_conversations` / `wa_messages` tables (the migration stops if any of them still has rows), and the `whatsapp-service` origin from the CSP.
+* **Vercel env vars you can delete:** `WA_VERIFY_TOKEN`, `META_APP_SECRET`, `NEXT_PUBLIC_WA_SERVICE_URL`, `GROQ_API_KEY` (if still there). If you ever hosted `whatsapp-service`, shut that server down and revoke its `INTERNAL_API_KEY` / Meta token.
 
 ## 8. After go-live
 
